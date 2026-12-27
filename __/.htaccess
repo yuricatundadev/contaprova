@@ -1,0 +1,8 @@
+# Páginas de apoio do login do Google. São do Firebase e precisam das próprias regras.
+<IfModule mod_headers.c>
+Header always unset Content-Security-Policy
+Header always unset Cross-Origin-Opener-Policy
+</IfModule>
+<FilesMatch "^(handler|iframe)$">
+ForceType text/html
+</FilesMatch>
