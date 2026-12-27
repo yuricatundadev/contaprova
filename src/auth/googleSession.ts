@@ -14,6 +14,7 @@ export interface AuthGateway {
   redirect(scopes: string[]): Promise<void>
   redirectResult(): Promise<GoogleResult | null>
   signOut(): Promise<void>
+  deleteAccount(): Promise<void>
 }
 
 const CODES: Record<string, AuthErrorCode> = {
@@ -57,6 +58,8 @@ export function createGoogleSession(gateway: AuthGateway, fetchFn: typeof fetch 
       return r ? toSession(r) : null
     }),
     signOut: () => gateway.signOut(),
+    /** O Firebase exige login recente: chame logo depois de `signIn`. */
+    deleteAccount: () => translate(() => gateway.deleteAccount()),
   }
 }
 export type GoogleSession = ReturnType<typeof createGoogleSession>

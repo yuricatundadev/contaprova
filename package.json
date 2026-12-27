@@ -17,6 +17,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
+    "test:rules": "vitest run --config vitest.rules.config.ts",
     "e2e": "playwright test"
   },
   "dependencies": {

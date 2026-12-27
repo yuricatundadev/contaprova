@@ -1,0 +1,21 @@
+const MESSAGES: Record<string, string> = {
+  'too-large': 'O arquivo passa de 10 MB. Envie uma versão menor.',
+  unsupported: 'Use uma imagem JPG, PNG ou WebP, ou um PDF. No iPhone, tire a foto pelo app ou salve a imagem como JPG.',
+  'pdf-password': 'Este PDF tem senha. Salve uma cópia sem senha e tente de novo.',
+  unreadable: 'Não consegui ler o texto. O arquivo está guardado aqui: preencha os campos à mão.',
+  expired: 'A conexão com o Google expirou. Conecte de novo.',
+  forbidden: 'O Google não liberou a pasta do app. Conecte de novo e marque a permissão do Drive.',
+  quota: 'Seu Google Drive está cheio. Libere espaço e sincronize de novo.',
+  offline: 'Sem internet. Tudo continua salvo neste aparelho.',
+  cancelled: 'A janela do Google foi fechada antes de terminar.',
+  'popup-blocked': 'O navegador bloqueou a janela do Google. Tente entrar sem abrir janela.',
+  'drive-denied': 'Marque a permissão do Google Drive para guardar seus dados.',
+  'wrong-secret': 'Senha incorreta. Confira e tente de novo.',
+  corrupted: 'Este conteúdo está danificado e não pôde ser aberto.',
+  'vault-mismatch': 'Já existe outro cofre no seu Drive. Saia da conta neste aparelho e entre de novo para usá-lo.',
+  'invalid-backup': 'Este arquivo não é um backup do Contaprova.',
+  'wrong-account': 'Você entrou com outra conta Google. Use a mesma conta deste cofre.',
+}
+export const messageFor = (error: unknown) =>
+  MESSAGES[(error as { code?: string } | null)?.code ?? ''] ?? 'Algo deu errado. Tente de novo.'
+export const isConfigured = () => !!import.meta.env.VITE_FIREBASE_API_KEY

@@ -6,6 +6,7 @@ const gateway = (over: Partial<AuthGateway> = {}): AuthGateway => ({
   redirect: vi.fn(async () => {}),
   redirectResult: vi.fn(async () => null),
   signOut: vi.fn(async () => {}),
+  deleteAccount: vi.fn(async () => {}),
   ...over,
 })
 const scopes = (scope: string) => (async () => new Response(JSON.stringify({ scope }))) as unknown as typeof fetch

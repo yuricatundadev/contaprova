@@ -1,0 +1,186 @@
+import { expect, test, type Page } from '@playwright/test'
+import { createVault } from '../src/vault/vault'
+
+const DEV = 'http://localhost:5199'
+const PASS = 'ladeira azul 42'
+const demo = async (page: Page) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Ver demonstração' }).click()
+  await expect(page.getByRole('heading', { name: 'Olá, Rafa' })).toBeVisible()
+}
+/** Cria um cofre como se o login já tivesse acontecido neste aparelho. */
+const vault = async (page: Page) => {
+  await page.goto(DEV)
+  await page.evaluate(async (pass) => {
+    const [{ createVault }, { createLocal }] = await Promise.all([import('/src/vault/vault.ts' as string), import('/src/data/local.ts' as string)])
+    const local = await createLocal('teste')
+    await local.setHeader((await createVault(pass, 1000)).header)
+    await local.close()
+    localStorage.setItem('contaprova-conta', JSON.stringify({ uid: 'teste', email: 'pessoa@exemplo.com' }))
+  }, PASS)
+  await page.reload()
+}
+const unlock = async (page: Page, pass = PASS) => {
+  await page.getByLabel('Senha do cofre').fill(pass)
+  await page.getByRole('button', { name: 'Abrir', exact: true }).click()
+}
+
+for (const [file, amount, date, party] of [
+  ['pix-texto.pdf', '1.234,56', '2026-03-05', 'João da Silva Exemplo'],
+  ['pix-digitalizado.pdf', '1.234,56', '2026-03-05', 'João da Silva Exemplo'],
+  ['nota.png', '120,00', '2026-03-10', 'POSTO EXEMPLO LTDA'],
+] as const) {
+  test(`lê ${file} no aparelho, sem falar com terceiros`, async ({ page }) => {
+    const outside: string[] = []
+    page.on('request', (r) => { if (!/^(blob:|data:|http:\/\/localhost:4173)/.test(r.url())) outside.push(r.url()) })
+    const blocked: string[] = []
+    page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text()) })
+    await demo(page)
+    await page.goto('/#/novo')
+    await page.getByTestId('arquivo').setInputFiles(`tests/fixtures/${file}`)
+    await expect(page.getByLabel('Valor', { exact: true })).toHaveValue(amount, { timeout: 30_000 })
+    await expect(page.getByLabel('Data', { exact: true })).toHaveValue(date)
+    await expect(page.getByLabel('Para quem')).toHaveValue(party)
+    expect(outside).toEqual([])
+    expect(blocked).toEqual([])
+  })
+}
+
+test('guarda, encontra, compartilha e exclui um comprovante', async ({ page }) => {
+  await vault(page)
+  await unlock(page, 'senha errada')
+  await expect(page.getByText('Senha incorreta')).toBeVisible()
+  await unlock(page)
+  await page.getByRole('link', { name: 'Adicionar comprovante' }).click()
+  await page.getByTestId('arquivo').setInputFiles('tests/fixtures/pix-texto.pdf')
+  await expect(page.getByLabel('Valor', { exact: true })).toHaveValue('1.234,56')
+  await page.getByLabel('Referência').fill('Aluguel, semana 12')
+  await page.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByRole('img', { name: /pix-texto/ })).toBeVisible()
+  await page.reload()
+  await unlock(page)
+  await page.goto(`${DEV}/#/buscar`)
+  await page.getByRole('searchbox').fill('aluguel marco')
+  await page.getByRole('link', { name: /João da Silva/ }).click()
+  await page.evaluate(() => { navigator.canShare = () => false })
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Compartilhar comprovante' }).click()
+  expect((await download).suggestedFilename()).toBe('pix-texto.pdf')
+  await page.getByRole('button', { name: 'Excluir registro' }).click()
+  await page.getByRole('button', { name: 'Excluir', exact: true }).click()
+  await expect(page.getByText('Ainda não há registros')).toBeVisible()
+})
+test('avisa sobre comprovante repetido', async ({ page }) => {
+  await vault(page)
+  await unlock(page)
+  for (const again of [false, true]) {
+    await page.goto(`${DEV}/#/novo`)
+    await page.getByTestId('arquivo').setInputFiles('tests/fixtures/pix-texto.pdf')
+    await expect(page.getByLabel('Valor', { exact: true })).toHaveValue('1.234,56')
+    if (again) await expect(page.getByText('Parece repetido')).toBeVisible()
+    else await page.getByRole('button', { name: 'Salvar' }).click()
+    if (!again) await expect(page.getByRole('heading', { name: 'Gasto', exact: true })).toBeVisible()
+  }
+})
+test('carro alugado gera conta e o pagamento a encerra', async ({ page }) => {
+  await vault(page)
+  await unlock(page)
+  await page.goto(`${DEV}/#/carro/novo`)
+  await page.getByLabel('Nome ou modelo').fill('Onix')
+  await page.getByRole('button', { name: 'Salvar carro' }).click()
+  await expect(page.getByText('Informe o valor da semana.')).toBeVisible()
+  await page.getByLabel('Valor por semana').fill('1.000')
+  await page.getByRole('button', { name: 'Salvar carro' }).click()
+  await page.getByRole('link', { name: 'Início' }).click()
+  const pay = page.getByRole('link', { name: 'Registrar pagamento' })
+  const before = await pay.count()
+  expect(before).toBeGreaterThan(0)
+  await pay.first().click()
+  await expect(page.getByLabel('Valor', { exact: true })).toHaveValue('1.000,00')
+  await page.getByRole('button', { name: 'Salvar' }).click()
+  await page.getByRole('link', { name: 'Início' }).click()
+  await expect(pay).toHaveCount(before - 1)
+})
+test('arquivo recebido do banco espera o cofre abrir e só some depois de salvo', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await page.reload()
+  const share = () => page.evaluate(() => {
+    const form = Object.assign(document.createElement('form'), { method: 'POST', action: '/receber', enctype: 'multipart/form-data' })
+    const input = Object.assign(document.createElement('input'), { type: 'file', name: 'files' })
+    const list = new DataTransfer()
+    list.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'do-banco.png', { type: 'image/png' }))
+    input.files = list.files
+    form.append(input)
+    document.body.append(form)
+    form.submit()
+  })
+  await share()
+  await page.waitForURL(/recebido=falhou/)
+
+  // Um cofre já existente neste aparelho, gravado como o app grava.
+  const { header } = await createVault(PASS, 1000)
+  await page.evaluate((h) => new Promise<void>((ok, fail) => {
+    localStorage.setItem('contaprova-conta', JSON.stringify({ uid: 'teste', email: 'pessoa@exemplo.com' }))
+    const open = indexedDB.open('contaprova-teste', 1)
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('meta')
+      open.result.createObjectStore('records', { keyPath: 'id' })
+      open.result.createObjectStore('files', { keyPath: 'id' })
+    }
+    open.onerror = () => fail(open.error)
+    open.onsuccess = () => {
+      const t = open.result.transaction('meta', 'readwrite')
+      t.objectStore('meta').put(h, 'header')
+      t.oncomplete = () => { open.result.close(); ok() }
+    }
+  }), header)
+  await page.goto('/#/')
+  await page.reload()
+  await unlock(page)
+  await expect(page.getByText('Guarde seu primeiro comprovante')).toBeVisible()
+  await share()
+  await page.waitForURL(/recebido=1/)
+  await unlock(page)
+  await expect(page.getByRole('button', { name: 'Remover do-banco.png' })).toBeVisible()
+  await page.goto('/#/')
+  await expect(page.getByText('esperando conferência')).toBeVisible()
+  await page.getByRole('link', { name: 'Conferir agora' }).click()
+  await page.getByLabel('Valor', { exact: true }).fill('80')
+  await page.getByRole('button', { name: 'Salvar' }).click()
+  await expect(page.getByRole('heading', { name: 'Gasto', exact: true })).toBeVisible()
+  await page.goto('/#/')
+  await expect(page.getByText('esperando conferência')).toHaveCount(0)
+})
+test('abre sem internet depois da primeira visita', async ({ page, context }) => {
+  await page.goto('/')
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  await expect.poll(() => page.evaluate(() => caches.keys())).not.toEqual([])
+  await page.reload()
+  await context.setOffline(true)
+  await demo(page)
+  await page.goto('/#/relatorios')
+  await expect(page.getByRole('heading', { name: 'Para onde foi' })).toBeVisible()
+})
+for (const width of [360, 1280]) {
+  test(`nenhuma tela passa da largura de ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await demo(page)
+    for (const path of ['', 'buscar', 'novo', 'novo?categoria=combustivel', 'relatorios', 'trabalho', 'carro/demo-carro', 'mais', 'privacidade', 'termos', 'painel']) {
+      await page.goto(`/#/${path}`)
+      await page.waitForTimeout(150)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0)
+    }
+    expect(errors).toEqual([])
+  })
+}
+test('relatório: tocar em uma categoria mostra os registros dela', async ({ page }) => {
+  await demo(page)
+  await page.goto('/#/relatorios')
+  await page.getByRole('radio', { name: 'Trimestre' }).check({ force: true })
+  await page.getByRole('button', { name: /^Combustível/ }).click()
+  await expect(page.getByRole('heading', { name: 'Registros de Combustível' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Onde economizar' })).toBeVisible()
+})

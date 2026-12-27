@@ -1,0 +1,23 @@
+{
+  "name": "Contaprova",
+  "short_name": "Contaprova",
+  "description": "Controle seus gastos. Guarde seus comprovantes.",
+  "lang": "pt-BR",
+  "id": "/",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#E6EAF5",
+  "theme_color": "#1B2559",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    { "src": "/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icone-mascara-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "/receber",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "files", "accept": ["image/jpeg", "image/png", "image/webp", "application/pdf"] }] }
+  }
+}
