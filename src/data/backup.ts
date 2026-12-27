@@ -12,17 +12,19 @@ export class BackupError extends Error {
 const bytesOf = async (b: Blob) => new Uint8Array(await b.arrayBuffer())
 const zip = (files: Record<string, Uint8Array>) => new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' })
 
-export async function exportBackup(repo: Repository, store?: AppDataStore): Promise<Blob> {
+export async function exportBackup(repo: Repository, store?: AppDataStore): Promise<{ file: Blob; missing: number }> {
+  let missing = 0
   const files: Record<string, Uint8Array> = {
     'vault.json': strToU8(JSON.stringify(await repo.local.getHeader())),
-    'records.enc': await repo.seal(repo.snapshot()),
+    'records.enc': await repo.seal(await repo.snapshot()),
   }
   for (const a of repo.entries().flatMap((e) => e.attachments)) {
-    if (!(await repo.local.db.get('files', a.id)) && store) await repo.readFile(a, store)
+    if (store && !(await repo.local.db.getKey('files', a.id))) await repo.readFile(a, store)
     const row = await repo.local.db.get('files', a.id)
     if (row) files[`files/${a.id}`] = row.data
+    else missing++
   }
-  return zip(files)
+  return { file: zip(files), missing }
 }
 
 export async function importBackup(repo: Repository, file: Blob, password: string): Promise<number> {
@@ -36,14 +38,38 @@ export async function importBackup(repo: Repository, file: Blob, password: strin
   }
   const vault = await unlock(header, { password })
   const records: AppRecord[] = JSON.parse(strFromU8(await vault.decrypt(files['records.enc']!, 'records')))
-  for (const [name, data] of Object.entries(files)) {
-    const id = name.match(/^files\/([\w-]+)$/)?.[1]
-    if (!id || (await repo.local.db.get('files', id))) continue
-    const plain = await vault.decrypt(data, `file:${id}`)
-    await repo.local.db.put('files', { id, data: await repo.vault.encrypt(plain, `file:${id}`), synced: false })
+  const put = async (data: Uint8Array, from: string, to: string) => {
+    const plain = await vault.decrypt(data, `file:${from}`)
+    await repo.local.db.put('files', { id: to, data: await repo.vault.encrypt(plain, `file:${to}`), synced: 0 })
   }
-  await repo.merge(records, false)
-  return records.filter((r) => r.type === 'entry' && !r.deleted).length
+  // O que existe hoje não é trocado pela versão antiga: volta só o que falta ou foi excluído.
+  const back: AppRecord[] = []
+  for (const r of records) {
+    if (r.deleted) continue
+    if (r.type !== 'entry') {
+      if (!repo.has(r.id)) back.push(r)
+      continue
+    }
+    const existing = repo.has(r.id)
+    const attachments = []
+    for (const a of r.attachments) {
+      const data = files[`files/${a.id}`]
+      if (existing) {
+        if (data && repo.isReferenced(a.id) && !(await repo.local.db.getKey('files', a.id))) await put(data, a.id, a.id)
+        continue
+      }
+      // Identificação nova: a antiga pode estar marcada como excluída em outros aparelhos.
+      const id = data ? crypto.randomUUID() : a.id
+      if (data) await put(data, a.id, id)
+      attachments.push({ ...a, id })
+    }
+    if (!existing) {
+      const { removed: _r, ...rest } = r
+      back.push({ ...rest, attachments })
+    }
+  }
+  await repo.save(...back)
+  return back.filter((r) => r.type === 'entry').length
 }
 
 /** Planilha e comprovantes sem criptografia, para entregar a outra pessoa. */

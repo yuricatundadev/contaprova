@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { pendingBills } from '../domain/bills'
 import { CATEGORIES, categoryName, isCarCost } from '../domain/categories'
 import type { Entry } from '../domain/model'
-import { formatMoney, parseMoney } from '../domain/money'
+import { formatMoney, parseDecimal, parseMoney } from '../domain/money'
 import { formatDate, periodRange, today } from '../domain/periods'
 import { buildReport, filterEntries } from '../domain/reports'
 import { fuelStats, workStats } from '../domain/vehicle'
@@ -18,7 +18,7 @@ function QuickEarning({ vehicleId }: { vehicleId?: string }) {
   const [km, setKm] = useState('')
   const [tried, setTried] = useState(false)
   const cents = parseMoney(amount)
-  const n = (s: string) => Number(s.replace(',', '.')) || 0
+  const n = (s: string) => parseDecimal(s) ?? 0
   return (
     <form className="quick" onSubmit={async (ev) => {
       ev.preventDefault()

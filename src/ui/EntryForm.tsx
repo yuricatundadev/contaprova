@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { pendingBills } from '../domain/bills'
+import { nearestBill, pendingBills } from '../domain/bills'
 import { CATEGORIES, guessCategory, isCarCost, normalize } from '../domain/categories'
 import { findDuplicate } from '../domain/duplicates'
 import type { AppRecord, Entry, FuelType } from '../domain/model'
-import { parseMoney } from '../domain/money'
+import { formatDecimal, parseDecimal, parseMoney } from '../domain/money'
 import { formatDate, today } from '../domain/periods'
-import { hashOf } from '../data/repository'
+import { hashOf, type Draft } from '../data/repository'
 import { assertAccepted, extractText } from '../receipts/extractText'
 import { parseReceiptText } from '../receipts/parseReceiptText'
 import { shrinkImage } from '../receipts/image'
@@ -17,7 +17,9 @@ import { FileView } from './FileView'
 import { messageFor } from './messages'
 
 const decimal = (cents: number) => (cents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })
-const num = (s: string) => Number(s.replaceAll('.', '').replace(',', '.')) || undefined
+const num = (s: string) => parseDecimal(s) || undefined
+type Item = { file: File; hash: string; shared?: number }
+type Touched = 'valor' | 'data' | 'pessoa' | 'forma' | 'categoria'
 /** Fotos grandes são reduzidas. Se isso não ajudar ou falhar, guarda o original. */
 async function compact(file: File): Promise<File> {
   if (file.type === 'application/pdf' || file.size < 400_000) return file
@@ -25,44 +27,92 @@ async function compact(file: File): Promise<File> {
   return small.size < file.size ? new File([small], file.name.replace(/\.\w+$/, '.jpg'), { type: small.type }) : file
 }
 
-export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }) {
-  const { repo, toast } = useApp()
+type Props = { id?: string; query: URLSearchParams }
+export function EntryForm({ id, query }: Props) {
+  const { repo } = useApp()
+  const wanted = query.get('rascunho')
+  const [draft, setDraft] = useState<Draft | null | undefined>(wanted ? undefined : null)
+  useEffect(() => {
+    if (wanted) void repo.drafts().then((l) => setDraft(l.find((d) => d.id === wanted) ?? null)).catch(() => setDraft(null))
+  }, [repo, wanted])
+  if (draft === undefined) return <Page title="Abrindo rascunho..."><p>Um instante.</p></Page>
+  return <Form query={query} draft={draft} {...(id && { id })} />
+}
+function Form({ id, query, draft }: Props & { draft: Draft | null }) {
+  const { repo, demo, toast } = useApp()
   const old = id ? repo.entries().find((e) => e.id === id) : undefined
   const vehicles = repo.vehicles().filter((v) => v.active)
-  const bill = pendingBills(vehicles, repo.entries(), today()).find((b) => b.id === query.get('conta'))
+  const asked = pendingBills(vehicles, repo.entries(), today()).find((b) => b.id === query.get('conta'))
   const firstKind = query.get('tipo') === 'ganho' ? 'ganho' : 'gasto'
   const drives = repo.profile()?.drives ?? true
-  const [e, setE] = useState<Entry>(() => old ?? {
-    id: crypto.randomUUID(), type: 'entry', updatedAt: 0, kind: firstKind, amountCents: 0, date: today(), party: bill?.party ?? '', method: 'pix',
-    category: bill?.category ?? query.get('categoria') ?? (firstKind === 'ganho' ? (drives ? 'uber' : 'outros-ganhos') : 'outros'),
-    area: bill || (firstKind === 'ganho' && drives) || query.get('categoria') ? 'trabalho' : 'pessoal', reference: bill?.label ?? '', note: '', attachments: [],
-    ...(bill ? { billId: bill.id, vehicleId: bill.vehicleId } : vehicles[0] && (firstKind === 'ganho' || query.get('categoria')) ? { vehicleId: vehicles[0].id } : {}),
+  const [start] = useState(() => {
+    const entry: Entry = old ?? {
+      id: crypto.randomUUID(), type: 'entry', updatedAt: 0, kind: firstKind, amountCents: 0, date: today(), party: asked?.party ?? '', method: 'pix',
+      category: asked?.category ?? query.get('categoria') ?? (firstKind === 'ganho' ? (drives ? 'uber' : 'outros-ganhos') : 'outros'),
+      area: asked || (firstKind === 'ganho' && drives) || query.get('categoria') ? 'trabalho' : 'pessoal', reference: asked?.label ?? '', note: '', attachments: [],
+      ...(asked ? { vehicleId: asked.vehicleId } : vehicles[0] && (firstKind === 'ganho' || query.get('categoria')) ? { vehicleId: vehicles[0].id } : {}),
+    }
+    const fresh = {
+      entry, amount: old ? decimal(old.amountCents) : asked ? decimal(asked.amountCents) : '',
+      liters: old?.fuel ? formatDecimal(old.fuel.liters) : '', odometer: old?.fuel?.odometer ? formatDecimal(old.fuel.odometer) : '',
+      full: old?.fuel?.full ?? true, fuelType: old?.fuel?.type ?? ('gasolina' as FuelType),
+      hours: old?.work?.minutes ? formatDecimal(old.work.minutes / 60) : '', km: old?.work?.km ? formatDecimal(old.work.km) : '',
+      bill: old?.billId ?? asked?.id ?? (null as string | null), dropped: [] as string[], shared: [] as number[], hashes: [] as string[], sharedOf: [] as (number | null)[],
+      touched: (old ? ['valor', 'data', 'pessoa', 'forma', 'categoria'] : asked ? ['valor', 'pessoa', 'categoria'] : query.get('categoria') ? ['categoria'] : []) as Touched[],
+    }
+    return draft ? { ...fresh, ...(draft.fields as Partial<typeof fresh>) } : fresh
   })
-  const [amount, setAmount] = useState(old ? decimal(old.amountCents) : bill ? decimal(bill.amountCents) : '')
-  const [files, setFiles] = useState<File[]>([])
-  const [hashes, setHashes] = useState<string[]>([])
+  const [e, setE] = useState(start.entry)
+  const [amount, setAmount] = useState(start.amount)
+  const [items, setItems] = useState<Item[]>(() => (draft?.files ?? []).map((file, i) => ({ file, hash: start.hashes[i]!, ...(start.sharedOf[i] != null && { shared: start.sharedOf[i]! }) })))
   const [reading, setReading] = useState(false)
   const [notice, setNotice] = useState('')
   const [unsure, setUnsure] = useState<string[]>([])
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [manualCategory, setManualCategory] = useState(!!old || !!bill || !!query.get('categoria'))
-  const [liters, setLiters] = useState(old?.fuel ? String(old.fuel.liters).replace('.', ',') : '')
-  const [odometer, setOdometer] = useState(old?.fuel?.odometer ? String(old.fuel.odometer) : '')
-  const [full, setFull] = useState(old?.fuel?.full ?? true)
-  const [fuelType, setFuelType] = useState<FuelType>(old?.fuel?.type ?? 'gasolina')
-  const [hours, setHours] = useState(old?.work?.minutes ? String(old.work.minutes / 60).replace('.', ',') : '')
-  const [km, setKm] = useState(old?.work?.km ? String(old.work.km) : '')
-  const shared = useRef<number[]>([])
+  const [liters, setLiters] = useState(start.liters)
+  const [odometer, setOdometer] = useState(start.odometer)
+  const [full, setFull] = useState(start.full)
+  const [fuelType, setFuelType] = useState<FuelType>(start.fuelType)
+  const [hours, setHours] = useState(start.hours)
+  const [km, setKm] = useState(start.km)
+  /** null: o app escolhe a conta mais próxima. Texto vazio: nenhuma. */
+  const [billChoice, setBillChoice] = useState(start.bill)
+  const [dropped, setDropped] = useState(start.dropped)
+  const [dirty, setDirty] = useState(!!draft)
+  const [waiting, setWaiting] = useState<number | null>(null)
+  const touched = useRef(new Set<Touched>(start.touched))
+  const finished = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const change = (over: Partial<Entry>) => setE((x) => ({ ...x, ...over }))
-  const setParty = (party: string, base?: Partial<Entry>) => {
-    const category = manualCategory || e.kind !== 'gasto' ? undefined : guessCategory(party, repo.merchants())
-    change({ ...base, party, ...(category && { category, area: isCarCost(category) && drives ? 'trabalho' : e.area }) })
-  }
+  const setParty = (party: string) => setE((x) => {
+    const category = touched.current.has('categoria') || x.kind !== 'gasto' ? undefined : guessCategory(party, repo.merchants())
+    return { ...x, party, ...(category && { category, area: isCarCost(category) && drives ? 'trabalho' : x.area }) }
+  })
 
-  const add = async (list: File[]) => {
+  // Rascunho: guardado enquanto a pessoa preenche, para sobreviver à troca de tela e ao fechamento do cofre.
+  const keep = useRef((_leaving?: boolean) => {})
+  useEffect(() => {
+    keep.current = (leaving) => {
+      if (!dirty || finished.current || demo) return
+      const fields = {
+        entry: e, amount, liters, odometer, full, fuelType, hours, km, bill: billChoice, dropped, touched: [...touched.current],
+        hashes: items.map((i) => i.hash), sharedOf: items.map((i) => i.shared ?? null), shared: items.flatMap((i) => i.shared ?? []),
+      }
+      void repo.saveDraft(e.id, fields, items.map((i) => i.file)).then(async () => {
+        if (finished.current) await repo.dropDraft(e.id)
+        // Avisa a tela inicial, que pode ter aberto antes de o rascunho terminar de gravar.
+        if (leaving) await repo.refresh()
+      }).catch(() => {})
+    }
+    const t = setTimeout(() => keep.current(), 400)
+    return () => clearTimeout(t)
+  })
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => () => keep.current(true), [])
+
+  const add = async (list: File[], sharedId?: number) => {
     setNotice('')
     const good: File[] = []
     for (const f of list) {
@@ -75,47 +125,60 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
     }
     if (!good.length) return
     setReading(true)
-    const first = !files.length && !old?.attachments.length
+    const first = !items.length && !old
     // O original serve para achar duplicatas; a versão reduzida é a que fica guardada.
-    const originals = await Promise.all(good.map(hashOf))
-    const kept = await Promise.all(good.map(compact))
-    setFiles((x) => [...x, ...kept])
-    setHashes((x) => [...x, ...originals])
+    const fresh = await Promise.all(good.map(async (f): Promise<Item> => ({ hash: await hashOf(f), file: await compact(f), ...(sharedId !== undefined && { shared: sharedId }) })))
+    setItems((x) => [...x, ...fresh])
     if (first) {
+      // Só preenche o que a pessoa ainda não mexeu, inclusive durante a leitura.
+      const open = (field: Touched) => !touched.current.has(field)
       try {
         const p = parseReceiptText((await extractText(good[0]!)).text)
+        if (open('valor') && p.amountCents.value) setAmount(decimal(p.amountCents.value))
+        if (open('data') && p.date.value) change({ date: p.date.value })
+        if (open('forma') && p.kind === 'pix') change({ method: 'pix' })
+        if (open('pessoa') && p.counterparty.value) setParty(p.counterparty.value)
         const doubts: string[] = []
-        if (!amount && p.amountCents.value) setAmount(decimal(p.amountCents.value))
-        if (!amount && !p.amountCents.confident) doubts.push('valor')
-        if (!p.date.confident) doubts.push('data')
-        if (!p.counterparty.confident) doubts.push('pessoa')
+        if (open('valor') && !p.amountCents.confident) doubts.push('valor')
+        if (open('data') && !p.date.confident) doubts.push('data')
+        if (open('pessoa') && !p.counterparty.confident) doubts.push('pessoa')
         setUnsure(doubts)
-        setParty(e.party || p.counterparty.value || '', { ...(p.date.value && { date: p.date.value }), ...(p.kind === 'pix' && { method: 'pix' as const }) })
       } catch (error) {
-        setUnsure(['valor', 'data', 'pessoa'])
+        setUnsure((['valor', 'data', 'pessoa'] as const).filter(open))
         setNotice(messageFor(error))
       }
     }
     setReading(false)
   }
+  /** Recebidos que ainda não estão em um rascunho. Cada um vira um registro. */
+  const received = async () => {
+    const taken = new Set((await repo.drafts()).flatMap((d) => d.fields.shared as number[]))
+    return (await readShared(repo.vault)).filter((i) => !taken.has(i.id))
+  }
   useEffect(() => {
-    if (query.get('recebido') !== '1') return
+    if (!query.get('recebido')) return
     let alive = true
-    void readShared(repo.vault).then((items) => {
-      if (!alive || !items.length) return
-      shared.current = items.map((i) => i.id)
-      void add(items.map((i) => i.file))
+    void received().then(([item]) => {
+      if (!alive || !item) return
+      setWaiting(item.id)
+      void add([item.file], item.id)
     }).catch(() => setNotice('Não consegui abrir o arquivo recebido. Compartilhe de novo.'))
     return () => { alive = false }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  const finish = async (sharedIds: number[]) => {
+    finished.current = true
+    await clearShared(sharedIds)
+    await repo.dropDraft(e.id)
+  }
 
   const cents = parseMoney(amount)
   const amountError = !cents ? 'Informe um valor maior que zero, como 25,90.' : ''
   const duplicate = findDuplicate(repo.entries(), { id: e.id, amountCents: cents, date: e.date, party: e.party })
-    ?? hashes.map((hash) => findDuplicate(repo.entries(), { id: e.id, amountCents: null, date: '', party: '', hash })).find(Boolean)
+    ?? items.map(({ hash }) => findDuplicate(repo.entries(), { id: e.id, amountCents: null, date: '', party: '', hash })).find(Boolean)
   const isFuel = e.kind === 'gasto' && e.category === 'combustivel'
-  const dirty = files.length > 0 || (!old && !!amount && !bill)
+  const bills = e.kind === 'gasto' ? pendingBills(vehicles, repo.entries().filter((x) => x.id !== e.id), today()).filter((b) => b.category === e.category && (!e.vehicleId || b.vehicleId === e.vehicleId)) : []
+  const bill = billChoice === null ? nearestBill(bills, e.date || today()) : bills.find((b) => b.id === billChoice)
 
   const save = async (ev: React.FormEvent) => {
     ev.preventDefault()
@@ -124,10 +187,14 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
     setBusy(true)
     try {
       const added = []
-      for (const [i, f] of files.entries()) added.push({ ...(await repo.addFile(f, f.name)), hash: hashes[i]! })
-      const { fuel: _f, work: _w, ...base } = e
+      for (const { file, hash } of items) added.push({ ...(await repo.addFile(file, file.name)), hash })
+      const { fuel: _f, work: _w, billId: _b, ...base } = e
+      // A lista atual, não a de quando a tela abriu: a sincronização pode ter trazido outro comprovante.
+      const current = repo.entries().find((x) => x.id === e.id)?.attachments ?? e.attachments
+      const settled = bill?.id ?? (billChoice && billChoice === old?.billId && e.category === old.category ? billChoice : undefined)
       const record: Entry = {
-        ...base, amountCents: cents, party: e.party.trim(), reference: e.reference.trim(), note: e.note.trim(), attachments: [...e.attachments, ...added],
+        ...base, amountCents: cents, party: e.party.trim(), reference: e.reference.trim(), note: e.note.trim(), attachments: [...current.filter((a) => !dropped.includes(a.id)), ...added],
+        ...(settled && { billId: settled }), ...(bill && { vehicleId: bill.vehicleId }),
         ...(isFuel && num(liters) && { fuel: { liters: num(liters)!, full, type: fuelType, ...(num(odometer) && { odometer: num(odometer)! }) } }),
         ...(e.kind === 'ganho' && (num(hours) || num(km)) && { work: { ...(num(hours) && { minutes: Math.round(num(hours)! * 60) }), ...(num(km) && { km: num(km)! }) } }),
       }
@@ -136,9 +203,10 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
       if (record.kind === 'gasto' && party && guessCategory(party, repo.merchants()) !== record.category)
         extra.push({ id: `merchant:${party}`, type: 'merchant', updatedAt: 0, party, category: record.category })
       await repo.save(record, ...extra)
-      await clearShared(shared.current)
-      toast(old ? 'Alterações salvas.' : 'Registro salvo.')
-      go(`/registro/${record.id}`)
+      await finish(items.flatMap((i) => i.shared ?? []))
+      const next = query.get('recebido') ? (await received().catch(() => [])).filter((i) => i.id !== waiting) : []
+      toast(next.length ? 'Registro salvo. Confira o próximo.' : old ? 'Alterações salvas.' : 'Registro salvo.')
+      go(next.length ? `/novo?recebido=${next[0]!.id}` : `/registro/${record.id}`)
     } catch {
       setNotice('Não consegui salvar. Verifique o espaço livre no aparelho e tente de novo.')
       setBusy(false)
@@ -148,11 +216,11 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
   const leave = old ? `/registro/${old.id}` : '/'
 
   return (
-    <Page title={old ? 'Editar registro' : bill ? 'Registrar pagamento' : 'Novo registro'}>
-      <form className="entry-form" onSubmit={save}>
+    <Page title={old ? 'Editar registro' : asked ? 'Registrar pagamento' : 'Novo registro'}>
+      <form className="entry-form" onSubmit={save} onChange={() => setDirty(true)}>
         <section className="capture" aria-busy={reading}>
-          {files.map((f, i) => <figure key={i}><FileView file={f} name={f.name} /><button type="button" className="link" onClick={() => { setFiles(files.filter((_, n) => n !== i)); setHashes(hashes.filter((_, n) => n !== i)) }}>Remover {f.name}</button></figure>)}
-          {e.attachments.map((a) => <p key={a.id} className="attached"><Icon name="file" /> {a.name} <button type="button" className="link" onClick={() => change({ attachments: e.attachments.filter((x) => x.id !== a.id) })}>Remover</button></p>)}
+          {items.map(({ file: f }, i) => <figure key={i}><FileView file={f} name={f.name} /><button type="button" className="link" onClick={() => { setDirty(true); setItems(items.filter((_, n) => n !== i)) }}>Remover {f.name}</button></figure>)}
+          {e.attachments.filter((a) => !dropped.includes(a.id)).map((a) => <p key={a.id} className="attached"><Icon name="file" /> {a.name} <button type="button" className="link" onClick={() => { setDirty(true); setDropped([...dropped, a.id]) }}>Remover</button></p>)}
           {reading && <p role="status" className="reading">Lendo o comprovante neste aparelho...</p>}
           {notice && <p className="notice" role="alert">{notice}</p>}
           <div className="capture-buttons">
@@ -168,16 +236,19 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
             change({ kind, ...(!fits && { category: kind === 'ganho' ? (drives ? 'uber' : 'outros-ganhos') : 'outros' }) })
           }} />
           {e.kind === 'transferencia' && <p className="hint">Só entre contas suas. Não entra em ganhos nem em gastos. Pix para outra pessoa é gasto.</p>}
-          <Field label="Valor" error={tried && amountError} hint={doubt('valor')}>{(p) => <input {...p} className="amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(ev) => setAmount(ev.target.value)} />}</Field>
-          <Field label={e.kind === 'ganho' ? 'De quem' : 'Para quem'} hint={doubt('pessoa')}>{(p) => <input {...p} value={e.party} onChange={(ev) => setParty(ev.target.value)} list="pessoas" autoComplete="off" />}</Field>
+          <Field label="Valor" error={tried && amountError} hint={doubt('valor')}>{(p) => <input {...p} className="amount" inputMode="decimal" placeholder="0,00" value={amount} onChange={(ev) => { touched.current.add('valor'); setAmount(ev.target.value) }} />}</Field>
+          <Field label={e.kind === 'ganho' ? 'De quem' : 'Para quem'} hint={doubt('pessoa')}>{(p) => <input {...p} value={e.party} onChange={(ev) => { touched.current.add('pessoa'); setParty(ev.target.value) }} list="pessoas" autoComplete="off" />}</Field>
           <datalist id="pessoas">{[...new Set(repo.entries().map((x) => x.party).filter(Boolean))].slice(0, 200).map((p) => <option key={p} value={p} />)}</datalist>
           <Field label="Referência">{(p) => <input {...p} value={e.reference} placeholder="O que foi esse pagamento?" onChange={(ev) => change({ reference: ev.target.value })} />}</Field>
           <div className="grid">
-            <Field label="Data" hint={doubt('data')} error={tried && !e.date && 'Informe a data.'}>{(p) => <input {...p} type="date" required value={e.date} onChange={(ev) => change({ date: ev.target.value })} />}</Field>
-            <Field label="Forma">{(p) => <select {...p} value={e.method} onChange={(ev) => change({ method: ev.target.value as Entry['method'] })}>{METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}</Field>
+            <Field label="Data" hint={doubt('data')} error={tried && !e.date && 'Informe a data.'}>{(p) => <input {...p} type="date" required value={e.date} onChange={(ev) => { touched.current.add('data'); change({ date: ev.target.value }) }} />}</Field>
+            <Field label="Forma">{(p) => <select {...p} value={e.method} onChange={(ev) => { touched.current.add('forma'); change({ method: ev.target.value as Entry['method'] }) }}>{METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>}</Field>
           </div>
-          {e.kind !== 'transferencia' && <Field label="Categoria">{({ id: fid }) => <CategorySelect id={fid} kind={e.kind as 'gasto' | 'ganho'} value={e.category} onChange={(category) => { setManualCategory(true); change({ category }) }} />}</Field>}
+          {e.kind !== 'transferencia' && <Field label="Categoria">{({ id: fid }) => <CategorySelect id={fid} kind={e.kind as 'gasto' | 'ganho'} value={e.category} onChange={(category) => { touched.current.add('categoria'); change({ category }) }} />}</Field>}
           <Choice legend="Área" value={e.area} options={[['trabalho', 'Trabalho'], ['pessoal', 'Pessoal']]} onChange={(area) => change({ area })} />
+          {bills.length > 0 && <Field label="Este pagamento encerra">{(p) => <select {...p} value={bill?.id ?? ''} onChange={(ev) => setBillChoice(ev.target.value)}>
+            {bills.map((b) => <option key={b.id} value={b.id}>{b.label}, vencimento {formatDate(b.due)}</option>)}<option value="">Nenhuma conta</option>
+          </select>}</Field>}
           {isFuel && <div className="grid">
             <Field label="Litros">{(p) => <input {...p} inputMode="decimal" value={liters} onChange={(ev) => setLiters(ev.target.value)} />}</Field>
             <Field label="Quilometragem do painel">{(p) => <input {...p} inputMode="numeric" value={odometer} onChange={(ev) => setOdometer(ev.target.value)} />}</Field>
@@ -195,7 +266,7 @@ export function EntryForm({ id, query }: { id?: string; query: URLSearchParams }
           <Field label="Observação">{(p) => <textarea {...p} rows={2} value={e.note} onChange={(ev) => change({ note: ev.target.value })} />}</Field>
           {duplicate && <p className="notice" role="status">Parece repetido: já existe um registro de {duplicate.party || 'mesmo arquivo'} em {formatDate(duplicate.date)}. Você pode salvar mesmo assim.</p>}
           <div className="actions sticky">
-            {dirty ? <Confirm className="" trigger="Cancelar" title="Descartar este registro?" text="O comprovante e os dados preenchidos não serão guardados." action="Descartar" onConfirm={async () => { await clearShared(shared.current); go(leave) }} />
+            {dirty || waiting !== null ? <Confirm className="" trigger="Cancelar" title={old ? 'Descartar as alterações?' : 'Descartar este registro?'} text={old ? 'O registro continua como estava antes.' : 'O comprovante e os dados preenchidos não serão guardados.'} action="Descartar" onConfirm={async () => { await finish([...items.flatMap((i) => i.shared ?? []), ...(waiting !== null ? [waiting] : [])]); go(leave) }} />
               : <a className="button" href={`#${leave}`}>Cancelar</a>}
             <button className="primary" disabled={busy || reading}>{busy ? 'Salvando...' : 'Salvar'}</button>
           </div>

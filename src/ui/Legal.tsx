@@ -17,7 +17,7 @@ export const Legal = ({ kind, back = '#/' }: { kind: 'privacidade' | 'termos'; b
     </ul>
     <p>O e-mail das contas é visível ao responsável no console do Firebase. O painel de números não mostra nomes nem e-mails.</p>
     <h2>Com quem e onde</h2>
-    <p>O login e esses três dados ficam no Firebase, serviço do Google. Parte do processamento pode acontecer fora do Brasil. O app é hospedado na Vercel, que recebe dados técnicos de acesso, como o endereço IP. Não há anúncios, rastreadores nem venda de dados.</p>
+    <p>O login e esses três dados ficam no Firebase, serviço do Google. Parte do processamento pode acontecer fora do Brasil. O app é hospedado na Hostinger, que recebe dados técnicos de acesso, como o endereço IP. Não há anúncios, rastreadores nem venda de dados.</p>
     <h2>Bases legais</h2>
     <p>A conta é tratada para executar o serviço que você pediu. O registro de uso e a avaliação dependem do seu consentimento, que pode ser retirado quando quiser.</p>
     <h2>Por quanto tempo</h2>

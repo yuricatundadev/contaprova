@@ -1,7 +1,7 @@
 import type { Entry, Vehicle } from './model'
 import { addDays, bucketsOf, periodRange, previousRange, shiftPeriod } from './periods'
 import { buildReport } from './reports'
-import { pendingBills } from './bills'
+import { nearestBill, pendingBills } from './bills'
 import { fuelStats, workStats } from './vehicle'
 import { guessCategory, normalize } from './categories'
 import { findDuplicate } from './duplicates'
@@ -9,7 +9,7 @@ import { toCsv } from './csv'
 import { goalProgress, simulate } from './goals'
 import { suggest, daysUntilSuggestions } from './suggestions'
 import { search } from './search'
-import { parseMoney, formatMoney } from './money'
+import { parseDecimal, parseMoney, formatDecimal, formatMoney } from './money'
 
 let n = 0
 const e = (over: Partial<Entry>): Entry => ({
@@ -176,5 +176,33 @@ describe('onde economizar', () => {
     expect(s.map((x) => x.category)).toEqual(['casa', 'roupas', 'lazer'])
     expect(suggest(many, [{ id: s[0]!.key, type: 'dismissal', updatedAt: 1, until: '' }], today).map((x) => x.category)).toEqual(['roupas', 'lazer', 'mercado'])
     expect(suggest(many, [{ id: s[0]!.key, type: 'dismissal', updatedAt: 1, until: '2026-04-01' }], today)[0]!.category).toBe('casa')
+  })
+})
+
+describe('achados da revisão', () => {
+  test.each([['35.5', 35.5], ['35,5', 35.5], ['120,5', 120.5], ['1.250', 1250], ['45.230', 45230], ['1.234,5', 1234.5], ['1,234.5', 1234.5], ['1.2.3', null], ['', null], ['abc', null]])('número %s', (text, value) => {
+    expect(parseDecimal(text)).toBe(value)
+  })
+  test('número guardado volta igual ao editar', () => {
+    for (const x of [120.5, 35.125, 45230, 1250]) expect(parseDecimal(formatDecimal(x))).toBe(x)
+    expect(parseMoney('1,234.56')).toBe(123456)
+  })
+  const rented: Vehicle = { id: 'v1', type: 'vehicle', updatedAt: 1, name: 'Onix', plate: '', ownership: 'alugado', active: true, trackFrom: '2026-03-01', landlord: 'L', weeklyCents: 95000, payWeekday: 1, depositCents: 0, endDate: '' }
+  test.each([[1, 5], [5, 1], [1, 0], [0, 6]])('mudar o dia do aluguel de %i para %i não reabre semanas pagas', (from, to) => {
+    const paid = pendingBills([{ ...rented, payWeekday: from }], [], '2026-04-30').map((b) => e({ billId: b.id }))
+    expect(pendingBills([{ ...rented, payWeekday: to }], paid, '2026-04-30').length).toBeLessThanOrEqual(1)
+  })
+  test('mudar o vencimento da parcela não reabre as pagas', () => {
+    const own: Vehicle = { id: 'v2', type: 'vehicle', updatedAt: 1, name: 'Gol', plate: '', ownership: 'proprio', active: true, trackFrom: '2026-01-01', financed: true, installmentCents: 90000, dueDay: 10, installmentsTotal: 48, installmentsPaid: 0 }
+    const paid = pendingBills([own], [], '2026-04-12').map((b) => e({ billId: b.id }))
+    for (const dueDay of [5, 20]) expect(pendingBills([{ ...own, dueDay }], paid, '2026-04-12')).toEqual([])
+  })
+  test('semana sem pagamento continua aberta mesmo com outras pagas', () => {
+    expect(pendingBills([rented], [e({ billId: 'v1:2026-03-09' })], '2026-03-10').map((b) => b.due)).toEqual(['2026-03-02', '2026-03-16'])
+  })
+  test('pagamento avulso é ligado à conta aberta mais próxima', () => {
+    const bills = pendingBills([rented], [], '2026-03-10')
+    expect(nearestBill(bills, '2026-03-08')?.due).toBe('2026-03-09')
+    expect(nearestBill(bills, '2026-06-30')).toBeUndefined()
   })
 })

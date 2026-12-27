@@ -1,4 +1,4 @@
-import { useApp, useRepo } from './context'
+import { connectByRedirect, useApp, useRepo } from './context'
 import { Icon, type IconName, type useRoute } from './common'
 import { messageFor } from './messages'
 import { Home } from './Home'
@@ -45,7 +45,7 @@ export function Shell({ route }: { route: ReturnType<typeof useRoute> }) {
       </nav>
       <div className="content">
         {demo && <p className="banner">Demonstração com dados inventados. Nada fica salvo. <button className="link" onClick={leave}>Sair da demonstração</button></p>}
-        {!demo && !!status.error && <p className="banner" role="alert">{messageFor(status.error)}</p>}
+        {!demo && !!status.error && <p className="banner" role="alert">{messageFor(status.error)}{(status.error as { code?: string }).code === 'popup-blocked' && <> <button className="link" onClick={connectByRedirect}>Conectar sem abrir janela</button></>}</p>}
         {(pages[route.name] ?? pages['']!)()}
       </div>
     </div>

@@ -15,6 +15,8 @@ export type Entry = Base<'entry'> & {
   reference: string
   note: string
   attachments: Attachment[]
+  /** Comprovantes retirados de propósito. Sem isto, outro aparelho não saberia diferenciar "retirado" de "ainda não visto". */
+  removed?: string[]
   vehicleId?: string
   billId?: string
   fuel?: { liters: number; odometer?: number; full: boolean; type: FuelType }
@@ -35,5 +37,7 @@ export type Merchant = Base<'merchant'> & { party: string; category: string }
 export type Dismissal = Base<'dismissal'> & { until: string }
 export type Profile = Base<'profile'> & {
   name: string; phone: string; city: string; drives: boolean; lockMinutes: number; reviewAsked: boolean
+  /** Permissão para registrar a data do último uso. Vale para a conta, não para o aparelho. */
+  usage?: boolean
 }
 export type AppRecord = Entry | Vehicle | Goal | Merchant | Dismissal | Profile

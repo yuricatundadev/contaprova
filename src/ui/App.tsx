@@ -7,12 +7,12 @@ import { today } from '../domain/periods'
 import type { Session } from '../auth/googleSession'
 import { changePassword, createVault, unlock, type Vault, type VaultHeader } from '../vault/vault'
 import { forgetInbox, setInboxKey } from '../share/inbox'
-import { AppProvider, googleSession, loadCommunity, saveAccount, savedAccount, type Account } from './context'
+import { AppProvider, connectByRedirect, googleSession, prepareLogin, RETURNING, loadCommunity, saveAccount, savedAccount, type Account } from './context'
 import { useRoute } from './common'
 import { Landing, Setup, Unlock } from './Gate'
 import { Legal, POLICY_VERSION } from './Legal'
 import { Shell } from './Shell'
-import { setUsageAllowed, usageAllowed } from './usage'
+import type { Profile } from '../domain/model'
 
 type State =
   | { at: 'loading' } | { at: 'landing' }
@@ -28,26 +28,36 @@ export default function App() {
   const route = useRoute()
 
   const enter = useCallback(async (session: Session) => {
+    const saved = savedAccount()
+    if (saved && saved.uid !== session.uid) throw Object.assign(new Error('wrong-account'), { code: 'wrong-account' })
     const account = { uid: session.uid, email: session.email }
     const local = await createLocal(account.uid)
     let header = await local.getHeader()
     if (!header) {
       header = (await readRemoteHeader(createAppDataStore(() => session.driveToken))) ?? undefined
-      if (header) await local.setHeader(header)
+      if (header) {
+        await local.setHeader(header)
+        await local.setMeta('headerRev', header.rev)
+      }
     }
     saveAccount(account)
     setToken(session.driveToken)
     setState(header ? { at: 'locked', account, local, header } : { at: 'setup', account, local })
   }, [])
 
+  useEffect(prepareLogin, [])
   useEffect(() => {
     void (async () => {
       try {
-        if (sessionStorage.getItem('contaprova-voltando')) {
-          sessionStorage.removeItem('contaprova-voltando')
+        if (sessionStorage.getItem(RETURNING)) {
+          sessionStorage.removeItem(RETURNING)
           const s = await (await googleSession()).finishRedirect()
           if (s) return await enter(s)
         }
+      } catch (e) {
+        setError(e)
+      }
+      try {
         const account = savedAccount()
         if (account) {
           const local = await createLocal(account.uid)
@@ -65,24 +75,25 @@ export default function App() {
   const signIn = async (mode: 'popup' | 'redirect') => {
     setError(null)
     try {
-      if (mode === 'redirect') sessionStorage.setItem('contaprova-voltando', '1')
+      if (mode === 'redirect') return await connectByRedirect()
       const s = await (await googleSession()).signIn(mode)
       if (s) await enter(s)
     } catch (e) {
-      sessionStorage.removeItem('contaprova-voltando')
+      sessionStorage.removeItem(RETURNING)
       setError(e)
     }
   }
-  const open = async (account: Account, local: Local, vault: Vault) => {
+  const open = async (account: Account, local: Local, vault: Vault, profile?: Profile) => {
     await setInboxKey((await local.getHeader())!)
     const repo = await openRepository(local, vault)
+    if (profile) await repo.save(profile)
+    setError(null)
     setState({ at: 'open', account, repo, demo: false })
     if (navigator.onLine) void loadCommunity().then(async (c) => {
       await c.ensureAccount(account.uid, POLICY_VERSION)
-      await c.registerUse(account.uid, usageAllowed(), today())
+      await c.registerUse(account.uid, !!repo.profile()?.usage, today())
     }).catch(() => {})
     void navigator.storage?.persist?.()
-    return repo
   }
   const demo = async () => {
     await deleteLocal(DEMO.uid)
@@ -102,6 +113,7 @@ export default function App() {
   const lock = useCallback(() => {
     setState((s) => {
       if (s.at !== 'open' || s.demo) return s
+      s.repo.close()
       void s.repo.local.getHeader().then((header) => setState({ at: 'locked', account: s.account, local: s.repo.local, header: header! }))
       return { at: 'loading' }
     })
@@ -126,15 +138,13 @@ export default function App() {
     case 'landing': return <Landing onSignIn={signIn} onDemo={demo} error={error} />
     case 'setup': return (
       <Setup onLeave={() => leave(state.account, state.local)} onReady={async (made, choice) => {
-        setUsageAllowed(choice.usage)
         await state.local.setHeader(made.header)
-        const repo = await open(state.account, state.local, made.vault)
-        await repo.save({ id: 'profile', type: 'profile', updatedAt: 0, name: '', phone: '', city: '', drives: choice.drives, lockMinutes: 5, reviewAsked: false })
+        await open(state.account, state.local, made.vault, { id: 'profile', type: 'profile', updatedAt: 0, name: '', phone: '', city: '', drives: choice.drives, lockMinutes: 5, reviewAsked: false, usage: choice.usage })
       }} />
     )
     case 'locked': return (
-      <Unlock header={state.header} email={state.account.email} onLeave={() => leave(state.account, state.local)}
-        onOpen={async (vault) => void (await open(state.account, state.local, vault))}
+      <Unlock problem={error} header={state.header} email={state.account.email} onLeave={() => leave(state.account, state.local)}
+        onOpen={(vault) => open(state.account, state.local, vault)}
         onReset={async (recoveryCode, password) => {
           const header = await changePassword(state.header, { recoveryCode }, password)
           await state.local.setHeader(header)

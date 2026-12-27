@@ -106,7 +106,7 @@ export function Setup({ onReady, onLeave }: { onReady(m: Made, choice: { drives:
   )
 }
 
-export function Unlock({ header, email, onOpen, onReset, onLeave }: { header: VaultHeader; email: string; onOpen(v: Awaited<ReturnType<typeof unlock>>): Promise<void>; onReset(code: string, password: string): Promise<void>; onLeave(): void }) {
+export function Unlock({ problem, header, email, onOpen, onReset, onLeave }: { problem: unknown; header: VaultHeader; email: string; onOpen(v: Awaited<ReturnType<typeof unlock>>): Promise<void>; onReset(code: string, password: string): Promise<void>; onLeave(): void }) {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [recover, setRecover] = useState<'no' | 'code' | 'new'>('no')
@@ -133,6 +133,7 @@ export function Unlock({ header, email, onOpen, onReset, onLeave }: { header: Va
       </> : <>
         <h1>Abra seu cofre</h1>
         <p>{email}</p>
+        {!!problem && <p className="notice" role="alert">{messageFor(problem)}</p>}
         <form onSubmit={(e) => { e.preventDefault(); void attempt(async () => onOpen(await unlock(header, { password })), 'Senha incorreta. Confira e tente de novo.') }}>
           <Password label="Senha do cofre" value={password} onChange={setPassword} autoComplete="current-password" error={error} />
           <button className="primary" disabled={busy}>{busy ? 'Abrindo...' : 'Abrir'}</button>

@@ -261,7 +261,7 @@ Nome, telefone e cidade, todos opcionais e guardados só no cofre. O app não pe
 - **No aparelho:** IndexedDB. PDF.js e Tesseract.js, carregados só na primeira leitura.
 - **Contas e números:** Firebase Authentication e Firestore, no plano gratuito, sem cartão. Firestore em São Paulo.
 - **Arquivos:** Google Drive, só com a permissão `drive.appdata`.
-- **Publicação:** Vercel, no plano gratuito para uso não comercial. Se o app passar a gerar receita, a hospedagem deve ser revista.
+- **Publicação:** Hostinger, na conta do Yuri (decisão de 27/12/2026, no lugar da Vercel). O GitHub testa, monta e grava a branch `hospedagem`, que o hPanel publica.
 
 ### Sincronização
 - O aparelho é a fonte de trabalho, e o app abre sem internet depois do primeiro acesso.
@@ -294,7 +294,6 @@ Nome, telefone e cidade, todos opcionais e guardados só no cofre. O app não pe
 - Contribuições de terceiros só entram com autorização para uso também em versão comercial. Sem isso, o Yuri não poderia vender o conjunto com outra licença.
 - Dependências precisam ter licença compatível com a AGPL e com uma versão comercial.
 - Antes da divulgação: consultar a marca no INPI e o endereço no Registro.br.
-- Antes de gerar receita: trocar o plano gratuito da Vercel, que é só para uso não comercial.
 
 ### Fora da primeira versão
 Lojas de aplicativos, conexão com bancos, integração com Uber e 99, login por e-mail, contas compartilhadas, declaração de imposto, leitura de cada produto da nota, recomendação de investimentos e inteligência artificial paga.
@@ -303,6 +302,6 @@ Lojas de aplicativos, conexão com bancos, integração com Uber e 99, login por
 
 - Criar o repositório público no GitHub, conta `yuricatundadev`, pelo formulário que aparecerá na conversa.
 - Criar ou autorizar o projeto no Firebase e a tela de login do Google.
-- Conectar o repositório à Vercel.
+- Conectar a branch `hospedagem` na Hostinger.
 - Informar um e-mail público para contato de privacidade.
 - Testar em um celular real com comprovantes próprios, sem enviá-los ao repositório.

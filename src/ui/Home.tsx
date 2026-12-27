@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Draft } from '../data/repository'
 import { pendingBills } from '../domain/bills'
 import { formatMoney } from '../domain/money'
 import { formatDate, MONTH_NAMES, periodRange, today } from '../domain/periods'
@@ -20,9 +21,16 @@ export function Home({ received }: { received: string | null }) {
   const { repo: vaultRepo, demo } = useApp()
   const repo = useRepo()
   const [waiting, setWaiting] = useState(0)
+  const version = repo.version()
+  const [drafts, setDrafts] = useState<Draft[]>([])
   useEffect(() => {
-    if (!demo) void readShared(vaultRepo.vault).then((l) => setWaiting(l.length)).catch(() => {})
-  }, [vaultRepo, demo])
+    if (demo) return
+    void vaultRepo.drafts().then(async (list) => {
+      setDrafts(list)
+      const taken = new Set(list.flatMap((d) => d.fields.shared as number[]))
+      setWaiting((await readShared(vaultRepo.vault)).filter((i) => !taken.has(i.id)).length)
+    }).catch(() => {})
+  }, [vaultRepo, demo, version])
   const now = today()
   const entries = repo.entries()
   const r = buildReport(entries, periodRange('mes', now))
@@ -34,6 +42,7 @@ export function Home({ received }: { received: string | null }) {
   return (
     <Page title={name ? `Olá, ${name.split(' ')[0]}` : 'Início'} action={<SyncButton />}>
       {received === 'falhou' && <p className="notice" role="alert">Não recebi o arquivo. Entre no app, crie seu cofre e compartilhe de novo.</p>}
+      {drafts[0] && <p className="notice">Você tem {drafts.length === 1 ? 'um registro não terminado' : `${drafts.length} registros não terminados`}. <a href={`#/${repo.has(drafts[0].id) ? `editar/${drafts[0].id}` : 'novo'}?rascunho=${drafts[0].id}`}>Continuar</a></p>}
       {waiting > 0 && <p className="notice">Há {waiting === 1 ? 'um comprovante recebido' : `${waiting} comprovantes recebidos`} esperando conferência. <a href="#/novo?recebido=1">Conferir agora</a></p>}
       {invite && <p className="notice">Você já tem {entries.length} registros. O que está achando? <a href="#/avaliar">Avaliar o app</a> <button className="link" onClick={() => repo.save({ ...profile, reviewAsked: true })}>Agora não</button></p>}
       <a className="search-link" href="#/buscar"><Icon name="search" /> Buscar comprovante, pessoa ou valor</a>

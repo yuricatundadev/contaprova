@@ -1,6 +1,6 @@
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
 export type Session = { uid: string; email: string; driveToken: string }
-export type AuthErrorCode = 'cancelled' | 'popup-blocked' | 'drive-denied' | 'offline' | 'unknown'
+export type AuthErrorCode = 'recent-login' | 'cancelled' | 'popup-blocked' | 'drive-denied' | 'offline' | 'unknown'
 export class AuthError extends Error {
   readonly code: AuthErrorCode
   constructor(code: AuthErrorCode) {
@@ -23,6 +23,7 @@ const CODES: Record<string, AuthErrorCode> = {
   'auth/user-cancelled': 'cancelled',
   'auth/popup-blocked': 'popup-blocked',
   'auth/network-request-failed': 'offline',
+  'auth/requires-recent-login': 'recent-login',
 }
 
 export function createGoogleSession(gateway: AuthGateway, fetchFn: typeof fetch = (...a) => fetch(...a)) {

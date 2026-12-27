@@ -1,11 +1,11 @@
 import { deleteDB, openDB, type DBSchema } from 'idb'
 import type { VaultHeader } from '../vault/vault'
 
-type Sealed = { id: string; data: Uint8Array; synced: boolean }
 interface Schema extends DBSchema {
   meta: { key: string; value: unknown }
-  records: { key: string; value: Sealed & { updatedAt: number } }
-  files: { key: string; value: Sealed }
+  records: { key: string; value: { id: string; data: Uint8Array; synced: boolean; updatedAt: number } }
+  // `synced` é número para ter índice: contar pendências não pode carregar todos os comprovantes.
+  files: { key: string; value: { id: string; data: Uint8Array; synced: 0 | 1 }; indexes: { synced: number } }
 }
 export const dbName = (uid: string) => `contaprova-${uid}`
 
@@ -14,7 +14,7 @@ export async function createLocal(uid: string) {
     upgrade(d) {
       d.createObjectStore('meta')
       d.createObjectStore('records', { keyPath: 'id' })
-      d.createObjectStore('files', { keyPath: 'id' })
+      d.createObjectStore('files', { keyPath: 'id' }).createIndex('synced', 'synced')
     },
     blocking: () => db.close(),
   })

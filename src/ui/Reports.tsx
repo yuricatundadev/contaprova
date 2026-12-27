@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { categoryName } from '../domain/categories'
 import { goalProgress, simulate } from '../domain/goals'
 import type { Area, Goal } from '../domain/model'
-import { formatMoney, parseMoney } from '../domain/money'
+import { formatMoney, parseDecimal, parseMoney } from '../domain/money'
 import { addDays, periodLabel, periodRange, previousRange, shiftPeriod, today, type PeriodKind, type Range } from '../domain/periods'
 import { buildReport, filterEntries, type Filter, type Slice } from '../domain/reports'
 import { daysUntilSuggestions, suggest, type Suggestion } from '../domain/suggestions'
@@ -61,7 +61,7 @@ export function Simulator({ monthlyCents }: { monthlyCents: number }) {
   const [amount, setAmount] = useState((monthlyCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
   const [rate, setRate] = useState('0')
   const cents = parseMoney(amount) ?? 0
-  const yearly = Math.min(100, Math.max(0, Number(rate.replace(',', '.')) || 0))
+  const yearly = Math.min(100, Math.max(0, parseDecimal(rate) ?? 0))
   return (
     <div className="simulator">
       <div className="grid">

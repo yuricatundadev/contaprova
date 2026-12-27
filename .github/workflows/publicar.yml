@@ -1,0 +1,46 @@
+name: Publicar
+# Monta o app e grava o resultado na branch "hospedagem", que a Hostinger acompanha.
+on:
+  workflow_run:
+    workflows: [Verificações]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Atualiza as páginas de apoio do login do Firebase.
+    - cron: '17 9 3 * *'
+permissions:
+  contents: read
+concurrency: publicar
+jobs:
+  publicar:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+      VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+      VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+      VITE_PRIVACY_EMAIL: ${{ vars.VITE_PRIVACY_EMAIL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/fetch-login.mjs
+      - name: Gravar na branch hospedagem
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone --quiet --depth 1 --branch hospedagem "$remote" site 2>/dev/null || { git init --quiet -b hospedagem site; git -C site remote add origin "$remote"; }
+          find site -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a dist/. site/
+          cd site
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit --quiet -m "Publica ${GITHUB_SHA::7}" || { echo 'Nada mudou.'; exit 0; }
+          git push --quiet origin hospedagem

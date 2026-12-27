@@ -5,6 +5,8 @@ import type { AuthGateway, GoogleResult } from './googleSession'
 
 export const firebaseApp = () => getApps()[0] ?? initializeApp(readConfig(import.meta.env))
 
+export const prepare = () => getAuth(firebaseApp())
+
 const provider = (scopes: string[]) => {
   const p = new GoogleAuthProvider()
   scopes.forEach((s) => p.addScope(s))

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Stats } from '../community/community'
+import type { AppDataStore } from '../drive/appDataStore'
 import { exportBackup, exportOpen, importBackup } from '../data/backup'
-import { eraseRemote } from '../data/sync'
 import type { Profile } from '../domain/model'
 import { formatDate, inRange, today } from '../domain/periods'
 import { download } from '../share/output'
@@ -9,18 +9,16 @@ import { changePassword } from '../vault/vault'
 import { googleSession, loadCommunity, useApp, useRepo } from './context'
 import { Choice, Confirm, Empty, Field, go, Page } from './common'
 import { NewPassword } from './Gate'
-import { setUsageAllowed, usageAllowed } from './usage'
 import { messageFor } from './messages'
 import { SyncButton } from './Home'
 
 const EMPTY: Profile = { id: 'profile', type: 'profile', updatedAt: 0, name: '', phone: '', city: '', drives: true, lockMinutes: 5, reviewAsked: false }
 
 export function More() {
-  const { demo, account, store, connect, lock, leave, toast, status } = useApp()
+  const { demo, account, store, connect, eraseDrive, lock, leave, toast, status } = useApp()
   const repo = useRepo()
   const profile = repo.profile() ?? EMPTY
   const [p, setP] = useState(profile)
-  const [usage, setUsage] = useState(usageAllowed)
   const [current, setCurrent] = useState('')
   const [from, setFrom] = useState(`${today().slice(0, 4)}-01-01`)
   const [to, setTo] = useState(today())
@@ -33,9 +31,16 @@ export function More() {
     setProblem('')
     try { await work() } catch (e) { setProblem(messageFor(e)) }
   }
+  /** Alguns comprovantes podem estar só no Drive: conecta antes, para o arquivo sair completo. */
+  const complete = async <T extends { missing: number }>(make: (from?: AppDataStore) => Promise<T>) => {
+    const from = store ?? (repo.missingFiles() && !demo ? await connect().catch(() => undefined) : undefined)
+    const out = await make(from)
+    if (out.missing) setProblem(`Arquivo incompleto: ${out.missing === 1 ? 'falta 1 comprovante que está' : `faltam ${out.missing} comprovantes que estão`} só no Google Drive. Sincronize e baixe de novo.`)
+    return out
+  }
   const erase = () => attempt(async () => {
     const session = await googleSession()
-    await eraseRemote(await connect())
+    await eraseDrive()
     await (await loadCommunity()).erase(account.uid)
     await session.deleteAccount()
     await leave()
@@ -60,20 +65,20 @@ export function More() {
           <button onClick={() => attempt(async () => {
             const list = repo.entries().filter((e) => inRange(e.date, { from, to })).sort((a, b) => a.date.localeCompare(b.date))
             if (!list.length) return toast('Não há registros nesse período.')
-            const out = await exportOpen(repo, list, store)
+            const out = await complete((from) => exportOpen(repo, list, from))
             download(new File([out.file], `contaprova-${from}-a-${to}.zip`))
-            toast(out.missing ? `${out.missing} comprovante(s) ficaram de fora porque estão só no Drive.` : 'Arquivo baixado.')
+            if (!out.missing) toast('Arquivo baixado.')
           })}>Exportar período</button>
         </section>
         {demo ? <section><h2>Avaliar</h2><p>Entre com sua conta para guardar seus dados e avaliar o app.</p></section> : <>
           <section><h2>Backup</h2>
-            <p>Cópia completa e criptografada. Para restaurar, você precisa da senha do cofre usada no dia em que ela foi feita.</p>
-            <button onClick={() => attempt(async () => { download(new File([await exportBackup(repo, store)], `contaprova-backup-${today()}.zip`)); toast('Backup baixado.') })}>Baixar backup</button>
+            <p>Cópia completa e criptografada. Para restaurar, use a senha do cofre do dia em que ela foi feita. Volta o que foi excluído ou está faltando; o que você editou depois não muda.</p>
+            <button onClick={() => attempt(async () => { const out = await complete((from) => exportBackup(repo, from)); download(new File([out.file], `contaprova-backup-${today()}.zip`)); if (!out.missing) toast('Backup baixado.') })}>Baixar backup</button>
             <form onSubmit={(e) => {
               e.preventDefault()
               const chosen = file.current?.files?.[0]
               if (!chosen) return setProblem('Escolha o arquivo de backup.')
-              void attempt(async () => { const n = await importBackup(repo, chosen, backupPass); setBackupPass(''); toast(`${n} registros restaurados.`) })
+              void attempt(async () => { const n = await importBackup(repo, chosen, backupPass); setBackupPass(''); toast(n ? `${n} ${n === 1 ? 'registro restaurado' : 'registros restaurados'}.` : 'Nada faltava: todos os registros do backup já estão aqui.') })
             }}>
               <Field label="Arquivo de backup">{(f) => <input {...f} ref={file} type="file" accept=".zip,application/zip" />}</Field>
               <Field label="Senha do backup">{(f) => <input {...f} type="password" autoComplete="off" value={backupPass} onChange={(e) => setBackupPass(e.target.value)} />}</Field>
@@ -86,14 +91,20 @@ export function More() {
               <Field label="Senha atual">{(f) => <input {...f} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />}</Field>
               <NewPassword action="Trocar senha" onSubmit={(next) => attempt(async () => {
                 await repo.local.setHeader(await changePassword((await repo.local.getHeader())!, { password: current }, next))
+                await repo.refresh()
                 setCurrent('')
-                toast('Senha trocada. Sincronize para valer nos outros aparelhos.')
+                toast(store ? 'Senha trocada.' : 'Senha trocada. Sincronize para valer nos outros aparelhos.')
               })} />
             </details>
           </section>
           <section><h2>Avaliar e sugerir</h2><p>Conte o que está bom e o que falta.</p><a className="button" href="#/avaliar">Avaliar o app</a>{admin && <p><a href="#/painel">Abrir painel do responsável</a></p>}</section>
           <section><h2>Privacidade</h2>
-            <label className="check"><input type="checkbox" checked={usage} onChange={(e) => { setUsage(e.target.checked); setUsageAllowed(e.target.checked) }} /><span>Registrar a data do meu último uso</span></label>
+            <label className="check"><input type="checkbox" checked={!!profile.usage} onChange={(e) => attempt(async () => {
+              const usage = e.target.checked
+              await repo.save({ ...profile, usage })
+              const c = await loadCommunity()
+              await (usage ? c.registerUse(account.uid, true, today()) : c.forgetUse(account.uid))
+            })} /><span>Registrar a data do meu último uso</span></label>
             <p><a href="#/privacidade">Política de privacidade</a> e <a href="#/termos">termos de uso</a></p>
           </section>
           <section><h2>Conta</h2><p>{account.email}</p>

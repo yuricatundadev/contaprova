@@ -22,6 +22,8 @@ export interface Vault {
   encrypt(data: Uint8Array, context: string): Promise<Bytes>
   decrypt(data: Uint8Array, context: string): Promise<Bytes>
   openInbox(data: Uint8Array): Promise<Bytes>
+  /** Apelido fixo e secreto de um texto: igual em todos os aparelhos, ilegível para quem não abre o cofre. */
+  opaque(text: string): Promise<string>
 }
 
 const ITERATIONS = 600_000
@@ -70,7 +72,15 @@ async function unwrap(header: VaultHeader, secret: Secret, extractable: boolean)
 }
 
 function openVault(key: CryptoKey, header: VaultHeader): Vault {
+  const inboxKey = () => vault.decrypt(unb64(header.inbox.privateKey), 'inbox-key')
+  let alias: Promise<CryptoKey> | undefined
   const vault: Vault = {
+    async opaque(text) {
+      alias ??= inboxKey()
+        .then((k) => crypto.subtle.digest('SHA-256', concat(utf8('apelidos'), k)))
+        .then((raw) => crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']))
+      return b64(await crypto.subtle.sign('HMAC', await alias, utf8(text)))
+    },
     async encrypt(data, context) {
       const iv = random(IV)
       const sealed = await crypto.subtle.encrypt({ name: AES, iv, additionalData: utf8(context) }, key, new Uint8Array(data))
@@ -85,7 +95,7 @@ function openVault(key: CryptoKey, header: VaultHeader): Vault {
       }
     },
     async openInbox(data) {
-      const pkcs8 = await vault.decrypt(unb64(header.inbox.privateKey), 'inbox-key')
+      const pkcs8 = await inboxKey()
       try {
         const rsa = await crypto.subtle.importKey('pkcs8', pkcs8, RSA, false, ['decrypt'])
         const raw = await crypto.subtle.decrypt(RSA, rsa, new Uint8Array(data.slice(0, RSA_BYTES)))

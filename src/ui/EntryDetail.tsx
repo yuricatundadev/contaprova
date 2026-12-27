@@ -35,7 +35,7 @@ export function EntryDetail({ id }: { id: string }) {
     ['Data', formatDate(e.date)], ['Categoria', categoryName(e.category)], ['Área', e.area === 'trabalho' ? 'Trabalho' : 'Pessoal'],
     ['Forma', METHODS.find(([m]) => m === e.method)?.[1]], ['Referência', e.reference], ['Observação', e.note], ['Carro', vehicle?.name],
     ['Abastecimento', e.fuel && `${e.fuel.liters.toLocaleString('pt-BR')} litros de ${e.fuel.type}${e.fuel.odometer ? `, ${e.fuel.odometer.toLocaleString('pt-BR')} km` : ''}`],
-    ['Jornada', e.work && [e.work.minutes && `${(e.work.minutes / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} horas`, e.work.km && `${e.work.km} km`].filter(Boolean).join(', ')],
+    ['Jornada', e.work && [e.work.minutes && `${(e.work.minutes / 60).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} horas`, e.work.km && `${e.work.km.toLocaleString('pt-BR')} km`].filter(Boolean).join(', ')],
   ]
   return (
     <Page title={TITLE[e.kind]} back="#/buscar" action={<a className="button" href={`#/editar/${e.id}`}>Editar</a>}>
