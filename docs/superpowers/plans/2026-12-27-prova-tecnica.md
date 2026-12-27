@@ -1,5 +1,7 @@
 # Prova técnica do Contaprova: plano de construção
 
+> **Mudança em 27/12/2026:** a hospedagem passou da Vercel para a Hostinger. Onde este plano cita a Vercel ou `vercel.json`, valem [docs/publicar.md](../../publicar.md) e `public/.htaccess`.
+
 > **Para agentes:** SUB-SKILL OBRIGATÓRIA: use superpowers:subagent-driven-development ou superpowers:executing-plans, tarefa por tarefa. Os passos usam caixas (`- [ ]`).
 
 **Objetivo:** confirmar, em aparelhos reais, que login Google, pasta do app no Drive, leitura de comprovantes, instalação e compartilhamento funcionam antes de construir o app completo.
