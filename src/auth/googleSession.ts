@@ -1,0 +1,62 @@
+export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'
+export type Session = { uid: string; email: string; driveToken: string }
+export type AuthErrorCode = 'cancelled' | 'popup-blocked' | 'drive-denied' | 'offline' | 'unknown'
+export class AuthError extends Error {
+  readonly code: AuthErrorCode
+  constructor(code: AuthErrorCode) {
+    super(code)
+    this.code = code
+  }
+}
+export type GoogleResult = { uid: string; email: string; accessToken: string }
+export interface AuthGateway {
+  popup(scopes: string[]): Promise<GoogleResult>
+  redirect(scopes: string[]): Promise<void>
+  redirectResult(): Promise<GoogleResult | null>
+  signOut(): Promise<void>
+}
+
+const CODES: Record<string, AuthErrorCode> = {
+  'auth/popup-closed-by-user': 'cancelled',
+  'auth/cancelled-popup-request': 'cancelled',
+  'auth/user-cancelled': 'cancelled',
+  'auth/popup-blocked': 'popup-blocked',
+  'auth/network-request-failed': 'offline',
+}
+
+export function createGoogleSession(gateway: AuthGateway, fetchFn: typeof fetch = (...a) => fetch(...a)) {
+  async function translate<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      throw error instanceof AuthError ? error : new AuthError(CODES[(error as { code?: string }).code ?? ''] ?? 'unknown')
+    }
+  }
+  async function toSession(r: GoogleResult): Promise<Session> {
+    let granted: string
+    try {
+      const res = await fetchFn('https://oauth2.googleapis.com/tokeninfo', {
+        method: 'POST',
+        body: new URLSearchParams({ access_token: r.accessToken }),
+      })
+      granted = ((await res.json()) as { scope?: string }).scope ?? ''
+    } catch {
+      throw new AuthError('offline')
+    }
+    if (!granted.split(' ').includes(DRIVE_SCOPE)) throw new AuthError('drive-denied')
+    return { uid: r.uid, email: r.email, driveToken: r.accessToken }
+  }
+  return {
+    signIn: (mode: 'popup' | 'redirect') => translate(async () => {
+      if (mode === 'popup') return toSession(await gateway.popup([DRIVE_SCOPE]))
+      await gateway.redirect([DRIVE_SCOPE])
+      return null
+    }),
+    finishRedirect: () => translate(async () => {
+      const r = await gateway.redirectResult()
+      return r ? toSession(r) : null
+    }),
+    signOut: () => gateway.signOut(),
+  }
+}
+export type GoogleSession = ReturnType<typeof createGoogleSession>

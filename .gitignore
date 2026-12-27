@@ -1,0 +1,12 @@
+node_modules
+dist
+dev-dist
+public/ocr
+test-results
+playwright-report
+.superpowers
+.env*
+!.env.example
+*.local
+*.log
+.DS_Store
