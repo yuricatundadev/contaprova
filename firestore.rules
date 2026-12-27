@@ -1,0 +1,35 @@
+rules_version = '2';
+// Aqui ficam só contas, último uso e avaliações. Dados financeiros nunca chegam ao Firebase.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function admin() { return request.auth != null && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function data() { return request.resource.data; }
+
+    match /accounts/{uid} {
+      allow get, delete: if owner(uid);
+      allow list: if admin();
+      allow create: if owner(uid)
+        && data().keys().hasOnly(['createdAt', 'policyVersion']) && data().keys().hasAll(['createdAt', 'policyVersion'])
+        && data().createdAt == request.time
+        && data().policyVersion is string && data().policyVersion.size() <= 20;
+    }
+    match /usage/{uid} {
+      allow get, delete: if owner(uid);
+      allow list: if admin();
+      allow create, update: if owner(uid)
+        && data().keys().hasOnly(['day']) && data().day is string && data().day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+    match /reviews/{uid} {
+      allow get, delete: if owner(uid);
+      allow list: if admin();
+      allow create, update: if owner(uid)
+        && data().keys().hasOnly(['rating', 'text', 'updatedAt'])
+        && data().rating is int && data().rating >= 1 && data().rating <= 5
+        && data().text is string && data().text.size() <= 1000
+        && data().updatedAt == request.time;
+    }
+    // Administradores são criados só pelo console do Firebase.
+    match /admins/{uid} { allow get: if owner(uid); }
+  }
+}
