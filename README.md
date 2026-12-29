@@ -13,6 +13,7 @@ Aplicativo gratuito e de código aberto para guardar notas e comprovantes, encon
 - **Encontra e compartilha** por nome, valor, mês ou referência. Vários comprovantes viram um PDF.
 - **Cuida do carro**, alugado ou próprio: aluguel semanal, parcelas, combustível, consumo e custo por km.
 - **Registra ganhos** por aplicativo, com valor por hora e por km.
+- **Diz quanto você precisa ganhar** por dia, por hora e por km, com previsão de gastos da semana ao ano, e se uma corrida vale a pena.
 - **Mostra relatórios** por semana, quinzena, mês, trimestre, ano ou datas livres.
 - **Aponta onde economizar**, com o motivo e os registros usados na conta. Sem inteligência artificial paga.
 

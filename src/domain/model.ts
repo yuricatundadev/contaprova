@@ -40,4 +40,15 @@ export type Profile = Base<'profile'> & {
   /** Permissão para registrar a data do último uso. Vale para a conta, não para o aparelho. */
   usage?: boolean
 }
-export type AppRecord = Entry | Vehicle | Goal | Merchant | Dismissal | Profile
+/** Conta que vence todo mês. Aluguel e parcela do carro não entram aqui: vêm do cadastro do carro. */
+export type FixedCost = Base<'fixed'> & { name: string; amountCents: number; dueDay: number; category: string; trackFrom: string }
+/** A rotina que a pessoa informou, usada para dizer quanto ela precisa ganhar. */
+export type Plan = Base<'plan'> & {
+  daysPerWeek: number; hoursPerDay: number
+  /** Estimativa por mês, usada até haver quatro semanas de registros. */
+  variableCents: number
+  leftoverCents: number
+  /** Só para quem dirige. Zero quando não informado. */
+  kmPerDay: number; emptyPercent: number; rideCents: number; fuelPriceCents: number; kmPerLiter: number
+}
+export type AppRecord = Entry | Vehicle | Goal | Merchant | Dismissal | Profile | FixedCost | Plan

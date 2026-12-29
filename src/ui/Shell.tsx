@@ -8,6 +8,7 @@ import { EntryDetail } from './EntryDetail'
 import { Reports } from './Reports'
 import { Work } from './Work'
 import { VehicleForm } from './VehicleForm'
+import { FixedCostForm, NeedsPage, RoutineForm } from './Needs'
 import { Admin, More, ReviewPage } from './More'
 import { Legal } from './Legal'
 
@@ -29,6 +30,9 @@ export function Shell({ route }: { route: ReturnType<typeof useRoute> }) {
     relatorios: () => <Reports />,
     trabalho: () => <Work />,
     carro: () => <VehicleForm key={id} id={id} />,
+    quanto: () => <NeedsPage />,
+    rotina: () => <RoutineForm />,
+    'conta-fixa': () => <FixedCostForm key={id} id={id} />,
     mais: () => <More />,
     avaliar: () => <ReviewPage />,
     painel: () => <Admin />,

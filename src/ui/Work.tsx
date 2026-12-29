@@ -68,6 +68,7 @@ export function Work() {
         </dl>
         {apps.length > 0 && <p className="small">{apps.map((a) => `${a.name}: ${formatMoney(a.total)}`).join('. ')}.</p>}
       </section>
+      <p><a href="#/quanto">Quanto preciso ganhar e qual corrida vale a pena</a></p>
       <section>
         <h2>{active.length > 1 ? 'Seus carros' : 'Seu carro'}</h2>
         {!vehicles.length && <Empty title="Cadastre o carro que você usa"><p>Alugado ou próprio. O app lembra do aluguel ou da parcela e calcula o consumo.</p></Empty>}

@@ -7,6 +7,7 @@ import { buildReport } from '../domain/reports'
 import { search } from '../domain/search'
 import { readShared } from '../share/inbox'
 import { useApp, useRepo } from './context'
+import { NeedsLine } from './Needs'
 import { Empty, EntryRow, Icon, Money, Page } from './common'
 
 export function SyncButton() {
@@ -34,7 +35,7 @@ export function Home({ received }: { received: string | null }) {
   const now = today()
   const entries = repo.entries()
   const r = buildReport(entries, periodRange('mes', now))
-  const bills = pendingBills(repo.vehicles(), entries, now)
+  const bills = pendingBills(repo.vehicles(), entries, now, repo.fixed())
   const recent = search(entries, { text: '', to: now }).slice(0, 6)
   const profile = repo.profile()
   const name = profile?.name
@@ -53,6 +54,7 @@ export function Home({ received }: { received: string | null }) {
           <dl><dt>Ganhos</dt><dd><Money cents={r.earned} /></dd><dt>Gastos</dt><dd><Money cents={r.spent} /></dd></dl>
         </div>
       </section>
+      <NeedsLine />
       {bills.length > 0 && <section>
         <h2>A pagar</h2>
         <ul className="list">

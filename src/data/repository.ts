@@ -134,6 +134,8 @@ export async function openRepository(local: Local, vault: Vault) {
     goals: () => all('goal'),
     merchants: () => all('merchant'),
     dismissals: () => all('dismissal'),
+    fixed: () => all('fixed'),
+    plan: () => all('plan')[0],
     profile: () => all('profile')[0],
 
     /** Fecha o cofre: tira os dados da memória e recusa novas gravações. */

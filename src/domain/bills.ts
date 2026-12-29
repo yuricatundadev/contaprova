@@ -1,7 +1,8 @@
-import type { Entry, Vehicle } from './model'
+import { normalize } from './categories'
+import type { Entry, FixedCost, Vehicle } from './model'
 import { addDays, clampedDay, daysBetween, weekday } from './periods'
 
-export type Bill = { id: string; vehicleId: string; due: string; amountCents: number; label: string; party: string; category: string }
+export type Bill = { id: string; vehicleId?: string; due: string; amountCents: number; label: string; party: string; category: string }
 const AHEAD_DAYS = 7
 
 function billsOf(v: Vehicle, until: string): Bill[] {
@@ -25,14 +26,28 @@ function billsOf(v: Vehicle, until: string): Bill[] {
   return out
 }
 
+/** Quanto o carro custa por mês em aluguel ou parcela. Zero quando não há mais nada a vencer. */
+export function monthlyVehicleCents(v: Vehicle, today: string): number {
+  if (v.deleted || !v.active || !billsOf(v, addDays(today, 31)).some((b) => b.due >= today)) return 0
+  return v.ownership === 'alugado' ? (v.weeklyCents * 52) / 12 : v.installmentCents
+}
+
+function fixedBills(f: FixedCost, until: string): Bill[] {
+  const out: Bill[] = []
+  const [y, m] = f.trackFrom.split('-').map(Number) as [number, number]
+  for (let i = 0; ; i++) {
+    const due = clampedDay(y, m - 1 + i, f.dueDay)
+    if (due > until) return out
+    if (due >= f.trackFrom) out.push({ id: `${f.id}:${due}`, due, amountCents: f.amountCents, label: f.name, party: f.name, category: f.category })
+  }
+}
+
 /**
  * Liga cada pagamento a uma conta. Se o dia do vencimento mudou depois, a data guardada no pagamento
  * não existe mais na agenda: ele quita a primeira conta em aberto do mesmo período.
  */
-function openBills(v: Vehicle, paidDates: string[], today: string): Bill[] {
-  const bills = billsOf(v, addDays(today, AHEAD_DAYS))
+function openBills(bills: Bill[], paidDates: string[], period: number): Bill[] {
   const paid = new Set(paidDates)
-  const period = v.ownership === 'alugado' ? 6 : 27
   const left = bills.filter((b) => !paid.has(b.due))
   const known = new Set(bills.map((b) => b.due))
   for (const date of [...paid].filter((d) => !known.has(d)).sort()) {
@@ -42,15 +57,21 @@ function openBills(v: Vehicle, paidDates: string[], today: string): Bill[] {
   return left
 }
 
-export function pendingBills(vehicles: Vehicle[], entries: Entry[], today: string): Bill[] {
+export function pendingBills(vehicles: Vehicle[], entries: Entry[], today: string, fixed: FixedCost[] = []): Bill[] {
   const paid = entries.filter((e) => !e.deleted && e.billId).map((e) => e.billId!)
-  return vehicles
-    .filter((v) => !v.deleted && v.active)
-    .flatMap((v) => openBills(v, paid.filter((id) => id.startsWith(`${v.id}:`)).map((id) => id.slice(v.id.length + 1)), today))
-    .sort((a, b) => a.due.localeCompare(b.due))
+  const paidOf = (owner: string) => paid.filter((id) => id.startsWith(`${owner}:`)).map((id) => id.slice(owner.length + 1))
+  const until = addDays(today, AHEAD_DAYS)
+  return [
+    ...vehicles.filter((v) => !v.deleted && v.active).flatMap((v) => openBills(billsOf(v, until), paidOf(v.id), v.ownership === 'alugado' ? 6 : 27)),
+    ...fixed.filter((f) => !f.deleted).flatMap((f) => openBills(fixedBills(f, until), paidOf(f.id), 27)),
+  ].sort((a, b) => a.due.localeCompare(b.due))
 }
-/** A conta que um pagamento avulso provavelmente encerra, até 10 dias antes ou depois do vencimento. */
-export function nearestBill(bills: Bill[], date: string): Bill | undefined {
+/**
+ * A conta que um pagamento avulso provavelmente encerra, até 10 dias antes ou depois do vencimento. Uma conta fixa
+ * divide a categoria com gastos comuns, então só é sugerida quando o nome ou o valor também batem.
+ */
+export function nearestBill(bills: Bill[], date: string, paid?: { party: string; amountCents: number }): Bill | undefined {
   const distance = (b: Bill) => Math.abs(daysBetween(date, b.due))
-  return bills.filter((b) => distance(b) <= 10).sort((a, b) => distance(a) - distance(b))[0]
+  const same = (b: Bill) => !!b.vehicleId || (!!paid && (b.amountCents === paid.amountCents || normalize(b.party) === normalize(paid.party)))
+  return bills.filter((b) => distance(b) <= 10 && same(b)).sort((a, b) => distance(a) - distance(b))[0]
 }

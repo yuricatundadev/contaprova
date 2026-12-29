@@ -1,6 +1,6 @@
 import type { Entry } from './model'
 
-export type FuelSegment = { date: string; entryId: string; kmPerLiter: number; costPerKmCents: number; costCents: number }
+export type FuelSegment = { date: string; entryId: string; km: number; kmPerLiter: number; costPerKmCents: number; costCents: number }
 
 /** Consumo entre dois tanques cheios. Os litros do primeiro tanque não contam: foram gastos antes. */
 export function fuelStats(entries: Entry[], vehicleId: string): FuelSegment[] {
@@ -16,7 +16,7 @@ export function fuelStats(entries: Entry[], vehicleId: string): FuelSegment[] {
     cost += e.amountCents
     if (!e.fuel!.full || !e.fuel!.odometer) continue
     const km = start === undefined ? 0 : e.fuel!.odometer - start
-    if (km > 0 && liters > 0) out.push({ date: e.date, entryId: e.id, kmPerLiter: km / liters, costPerKmCents: Math.round(cost / km), costCents: cost })
+    if (km > 0 && liters > 0) out.push({ date: e.date, entryId: e.id, km, kmPerLiter: km / liters, costPerKmCents: Math.round(cost / km), costCents: cost })
     start = e.fuel!.odometer
     liters = cost = 0
   }

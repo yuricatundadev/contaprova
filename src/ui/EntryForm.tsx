@@ -42,15 +42,15 @@ function Form({ id, query, draft }: Props & { draft: Draft | null }) {
   const { repo, demo, toast } = useApp()
   const old = id ? repo.entries().find((e) => e.id === id) : undefined
   const vehicles = repo.vehicles().filter((v) => v.active)
-  const asked = pendingBills(vehicles, repo.entries(), today()).find((b) => b.id === query.get('conta'))
+  const asked = pendingBills(vehicles, repo.entries(), today(), repo.fixed()).find((b) => b.id === query.get('conta'))
   const firstKind = query.get('tipo') === 'ganho' ? 'ganho' : 'gasto'
   const drives = repo.profile()?.drives ?? true
   const [start] = useState(() => {
     const entry: Entry = old ?? {
       id: crypto.randomUUID(), type: 'entry', updatedAt: 0, kind: firstKind, amountCents: 0, date: today(), party: asked?.party ?? '', method: 'pix',
       category: asked?.category ?? query.get('categoria') ?? (firstKind === 'ganho' ? (drives ? 'uber' : 'outros-ganhos') : 'outros'),
-      area: asked || (firstKind === 'ganho' && drives) || query.get('categoria') ? 'trabalho' : 'pessoal', reference: asked?.label ?? '', note: '', attachments: [],
-      ...(asked ? { vehicleId: asked.vehicleId } : vehicles[0] && (firstKind === 'ganho' || query.get('categoria')) ? { vehicleId: vehicles[0].id } : {}),
+      area: asked?.vehicleId || (asked && isCarCost(asked.category)) || (firstKind === 'ganho' && drives) || (!asked && query.get('categoria')) ? 'trabalho' : 'pessoal', reference: asked?.vehicleId ? asked.label : '', note: '', attachments: [],
+      ...(asked ? asked.vehicleId && { vehicleId: asked.vehicleId } : vehicles[0] && (firstKind === 'ganho' || query.get('categoria')) ? { vehicleId: vehicles[0].id } : {}),
     }
     const fresh = {
       entry, amount: old ? decimal(old.amountCents) : asked ? decimal(asked.amountCents) : '',
@@ -177,8 +177,8 @@ function Form({ id, query, draft }: Props & { draft: Draft | null }) {
   const duplicate = findDuplicate(repo.entries(), { id: e.id, amountCents: cents, date: e.date, party: e.party })
     ?? items.map(({ hash }) => findDuplicate(repo.entries(), { id: e.id, amountCents: null, date: '', party: '', hash })).find(Boolean)
   const isFuel = e.kind === 'gasto' && e.category === 'combustivel'
-  const bills = e.kind === 'gasto' ? pendingBills(vehicles, repo.entries().filter((x) => x.id !== e.id), today()).filter((b) => b.category === e.category && (!e.vehicleId || b.vehicleId === e.vehicleId)) : []
-  const bill = billChoice === null ? nearestBill(bills, e.date || today()) : bills.find((b) => b.id === billChoice)
+  const bills = e.kind === 'gasto' ? pendingBills(vehicles, repo.entries().filter((x) => x.id !== e.id), today(), repo.fixed()).filter((b) => b.category === e.category && (!e.vehicleId || !b.vehicleId || b.vehicleId === e.vehicleId)) : []
+  const bill = billChoice === null ? nearestBill(bills, e.date || today(), { party: e.party, amountCents: cents ?? 0 }) : bills.find((b) => b.id === billChoice)
 
   const save = async (ev: React.FormEvent) => {
     ev.preventDefault()
@@ -194,7 +194,7 @@ function Form({ id, query, draft }: Props & { draft: Draft | null }) {
       const settled = bill?.id ?? (billChoice && billChoice === old?.billId && e.category === old.category ? billChoice : undefined)
       const record: Entry = {
         ...base, amountCents: cents, party: e.party.trim(), reference: e.reference.trim(), note: e.note.trim(), attachments: [...current.filter((a) => !dropped.includes(a.id)), ...added],
-        ...(settled && { billId: settled }), ...(bill && { vehicleId: bill.vehicleId }),
+        ...(settled && { billId: settled }), ...(bill?.vehicleId && { vehicleId: bill.vehicleId }),
         ...(isFuel && num(liters) && { fuel: { liters: num(liters)!, full, type: fuelType, ...(num(odometer) && { odometer: num(odometer)! }) } }),
         ...(e.kind === 'ganho' && (num(hours) || num(km)) && { work: { ...(num(hours) && { minutes: Math.round(num(hours)! * 60) }), ...(num(km) && { km: num(km)! }) } }),
       }

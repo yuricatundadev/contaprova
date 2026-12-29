@@ -1,4 +1,4 @@
-import type { AppRecord, Entry, Vehicle } from '../domain/model'
+import type { AppRecord, Entry, FixedCost, Vehicle } from '../domain/model'
 import { addDays, weekday } from '../domain/periods'
 
 /** Oito semanas de dados inventados, sempre terminando hoje. */
@@ -14,6 +14,9 @@ export function demoRecords(today: string): AppRecord[] {
     ownership: 'alugado', landlord: 'Locadora Exemplo', weeklyCents: 65000, payWeekday: 1, depositCents: 100000, endDate: '',
   }
   const out: AppRecord[] = [car, { id: 'profile', type: 'profile', updatedAt: 1, name: 'Rafa', phone: '', city: '', drives: true, lockMinutes: 5, reviewAsked: true }]
+  const fixed = (name: string, amountCents: number, dueDay: number, category: string): FixedCost => ({ id: id(), type: 'fixed', updatedAt: 1, name, amountCents, dueDay, category, trackFrom: today })
+  out.push(fixed('Aluguel de casa', 95000, 5, 'moradia'), fixed('Internet', 9990, 15, 'contas-casa'), fixed('Energia', 16000, 20, 'contas-casa'))
+  out.push({ id: 'plan', type: 'plan', updatedAt: 1, daysPerWeek: 6, hoursPerDay: 9, variableCents: 150000, leftoverCents: 30000, kmPerDay: 155, emptyPercent: 30, rideCents: 1400, fuelPriceCents: 619, kmPerLiter: 11.5 })
   let odometer = 42000
   for (let i = 0; i <= 56; i++) {
     const date = addDays(start, i)
