@@ -1,4 +1,4 @@
-export type DriveErrorCode = 'expired' | 'forbidden' | 'quota' | 'offline' | 'unknown'
+export type DriveErrorCode = 'expired' | 'forbidden' | 'drive-off' | 'quota' | 'offline' | 'unknown'
 export class DriveError extends Error {
   readonly code: DriveErrorCode
   constructor(code: DriveErrorCode) {
@@ -30,7 +30,7 @@ export function createAppDataStore(getToken: () => string, fetchFn: typeof fetch
     if (res.status === 401) throw new DriveError('expired')
     if (res.status === 403) {
       const body = await res.text().catch(() => '')
-      throw new DriveError(body.includes('storageQuotaExceeded') ? 'quota' : 'forbidden')
+      throw new DriveError(body.includes('storageQuotaExceeded') ? 'quota' : /accessNotConfigured|SERVICE_DISABLED/.test(body) ? 'drive-off' : 'forbidden')
     }
     throw new DriveError('unknown')
   }

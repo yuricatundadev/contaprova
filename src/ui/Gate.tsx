@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createVault, passwordProblem, unlock, type VaultHeader } from '../vault/vault'
 import { Confirm, Field, Icon } from './common'
 import { isConfigured, messageFor } from './messages'
+
+/** No celular, a janela do Google vira outra aba, e o navegador pode descartar a do app antes da volta. */
+const SAME_TAB = matchMedia('(pointer: coarse)').matches
 
 export function Landing({ onSignIn, onDemo, error }: { onSignIn(mode: 'popup' | 'redirect'): Promise<void>; onDemo(): Promise<void>; error: unknown }) {
   const [busy, setBusy] = useState(false)
@@ -9,18 +12,24 @@ export function Landing({ onSignIn, onDemo, error }: { onSignIn(mode: 'popup' | 
     setBusy(true)
     try { await f() } finally { setBusy(false) }
   }
+  // Quem volta da tela do Google pelo botão "voltar" encontra a página congelada como estava.
+  useEffect(() => {
+    const back = () => setBusy(false)
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [])
   return (
     <main className="landing">
       <div className="landing-text">
         <p className="brand"><img src="/icone.svg" alt="" width="36" height="36" /> Contaprova</p>
         <h1>Controle seus gastos. Guarde seus comprovantes.</h1>
         <p>Fotografe a nota ou receba o Pix do banco. O app lê os dados, você confere e encontra tudo depois em segundos. Para quem dirige e para quem não dirige.</p>
+        {!!error && <p className="notice" role="alert">{messageFor(error)} <button className="link" onClick={act(() => onSignIn('redirect'))}>Entrar sem abrir janela</button></p>}
         <div className="actions">
-          <button className="primary" disabled={busy || !isConfigured()} onClick={act(() => onSignIn('popup'))}>Entrar com Google</button>
+          <button className="primary" disabled={busy || !isConfigured()} onClick={act(() => onSignIn(SAME_TAB ? 'redirect' : 'popup'))}>{busy ? 'Abrindo...' : 'Entrar com Google'}</button>
           <button disabled={busy} onClick={act(onDemo)}>Ver demonstração</button>
         </div>
         {!isConfigured() && <p className="notice">O login ainda não foi configurado nesta cópia do app. A demonstração funciona normalmente.</p>}
-        {!!error && <p className="notice" role="alert">{messageFor(error)} <button className="link" onClick={act(() => onSignIn('redirect'))}>Entrar sem abrir janela</button></p>}
         <p className="small">Seus registros ficam criptografados no seu aparelho e no seu Google Drive. O responsável pelo app não tem acesso a eles. <a href="#/privacidade">Privacidade</a>, <a href="#/termos">termos</a> e <a href="https://github.com/yuricatundadev/contaprova">código aberto</a>.</p>
       </div>
       <div className="stack" aria-hidden="true">

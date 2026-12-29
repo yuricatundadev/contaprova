@@ -49,10 +49,13 @@ export default function App() {
   useEffect(() => {
     void (async () => {
       try {
-        if (sessionStorage.getItem(RETURNING)) {
+        const pending = sessionStorage.getItem(RETURNING)
+        if (pending) {
           sessionStorage.removeItem(RETURNING)
-          const s = await (await googleSession()).finishRedirect()
+          // Com janela, chegar aqui quer dizer que a página recarregou no meio do login e o resultado se perdeu.
+          const s = pending === 'janela' ? null : await (await googleSession()).finishRedirect()
           if (s) return await enter(s)
+          setError({ code: 'no-return' })
         }
       } catch (e) {
         setError(e)
@@ -76,7 +79,9 @@ export default function App() {
     setError(null)
     try {
       if (mode === 'redirect') return await connectByRedirect()
+      sessionStorage.setItem(RETURNING, 'janela')
       const s = await (await googleSession()).signIn(mode)
+      sessionStorage.removeItem(RETURNING)
       if (s) await enter(s)
     } catch (e) {
       sessionStorage.removeItem(RETURNING)

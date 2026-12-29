@@ -3,9 +3,12 @@ export type Session = { uid: string; email: string; driveToken: string }
 export type AuthErrorCode = 'recent-login' | 'cancelled' | 'popup-blocked' | 'drive-denied' | 'offline' | 'unknown'
 export class AuthError extends Error {
   readonly code: AuthErrorCode
-  constructor(code: AuthErrorCode) {
+  /** Código original do Google, mostrado quando não há mensagem própria. */
+  readonly detail: string | undefined
+  constructor(code: AuthErrorCode, detail?: string) {
     super(code)
     this.code = code
+    this.detail = detail
   }
 }
 export type GoogleResult = { uid: string; email: string; accessToken: string }
@@ -31,7 +34,9 @@ export function createGoogleSession(gateway: AuthGateway, fetchFn: typeof fetch 
     try {
       return await work()
     } catch (error) {
-      throw error instanceof AuthError ? error : new AuthError(CODES[(error as { code?: string }).code ?? ''] ?? 'unknown')
+      if (error instanceof AuthError) throw error
+      const detail = (error as { code?: string }).code ?? ''
+      throw new AuthError(CODES[detail] ?? 'unknown', detail)
     }
   }
   async function toSession(r: GoogleResult): Promise<Session> {

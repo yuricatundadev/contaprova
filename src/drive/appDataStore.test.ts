@@ -50,3 +50,8 @@ test.each([
 test('apagar algo que já não existe não é erro', async () => {
   await expect(setup(json({}, 404)).store.remove('1')).resolves.toBeUndefined()
 })
+test('diferencia Drive desligado no projeto de permissão negada', async () => {
+  const store = (reason: string) => createAppDataStore(() => 't', async () => new Response(JSON.stringify({ error: { errors: [{ reason }] } }), { status: 403 }))
+  await expect(store('accessNotConfigured').list()).rejects.toMatchObject({ code: 'drive-off' })
+  await expect(store('insufficientPermissions').list()).rejects.toMatchObject({ code: 'forbidden' })
+})

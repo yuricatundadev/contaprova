@@ -5,6 +5,8 @@ const MESSAGES: Record<string, string> = {
   unreadable: 'Não consegui ler o texto. O arquivo está guardado aqui: preencha os campos à mão.',
   expired: 'A conexão com o Google expirou. Conecte de novo.',
   forbidden: 'O Google não liberou a pasta do app. Conecte de novo e marque a permissão do Drive.',
+  'drive-off': 'O Google Drive ainda não foi ativado no projeto do app. O responsável precisa ativar a Google Drive API e esperar alguns minutos.',
+  'no-return': 'O Google não devolveu o seu login ao app. Toque em Entrar com Google de novo.',
   quota: 'Seu Google Drive está cheio. Libere espaço e sincronize de novo.',
   offline: 'Sem internet. Tudo continua salvo neste aparelho.',
   cancelled: 'A janela do Google foi fechada antes de terminar.',
@@ -18,6 +20,8 @@ const MESSAGES: Record<string, string> = {
   'invalid-backup': 'Este arquivo não é um backup do Contaprova.',
   'wrong-account': 'Você entrou com outra conta Google. Use a mesma conta deste cofre.',
 }
-export const messageFor = (error: unknown) =>
-  MESSAGES[(error as { code?: string } | null)?.code ?? ''] ?? 'Algo deu errado. Tente de novo.'
+export const messageFor = (error: unknown) => {
+  const { code = '', detail } = (error ?? {}) as { code?: string; detail?: string }
+  return MESSAGES[code] ?? `Algo deu errado. Tente de novo.${detail ? ` Código: ${detail}.` : ''}`
+}
 export const isConfigured = () => !!import.meta.env.VITE_FIREBASE_API_KEY

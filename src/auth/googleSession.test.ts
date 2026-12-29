@@ -41,3 +41,7 @@ test('não grava a permissão nem a envia no endereço', async () => {
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('tok')
   expect(String(fetchFn.mock.calls[0]![0])).not.toContain('=')
 })
+test('erro desconhecido leva o código do Google, para dar para investigar', async () => {
+  const failing = { popup: () => Promise.reject({ code: 'auth/internal-error' }) } as unknown as Parameters<typeof createGoogleSession>[0]
+  await expect(createGoogleSession(failing).signIn('popup')).rejects.toMatchObject({ code: 'unknown', detail: 'auth/internal-error' })
+})
