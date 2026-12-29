@@ -56,6 +56,8 @@ test('guarda, encontra, compartilha e exclui um comprovante', async ({ page }) =
   await expect(page.getByLabel('Valor', { exact: true })).toHaveValue('1.234,56')
   await page.getByLabel('Referência').fill('Aluguel, semana 12')
   await page.getByRole('button', { name: 'Salvar' }).click()
+  // A prévia do formulário tem a mesma imagem: só o título garante que já salvou.
+  await expect(page.getByRole('heading', { name: 'Gasto', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: /pix-texto/ })).toBeVisible()
   await page.reload()
   await unlock(page)
