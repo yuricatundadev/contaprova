@@ -23,9 +23,7 @@ O Contaprova precisa ficar na raiz do domínio ou de um subdomínio, como `conta
 4. Restrinja a chave de API ao domínio do app e às APIs Identity Toolkit, Token Service e Firestore.
 
 ## 4. Ligar tudo
-No GitHub, em **Settings > Secrets and variables > Actions > Variables**, cadastre os nomes de `.env.example`. São valores públicos. Em `VITE_FIREBASE_AUTH_DOMAIN`, use **o domínio do app**, sem `https://`.
-
-Depois, em **Actions > Publicar**, toque em **Run workflow**.
+Preencha `.env.production` com os valores do `firebaseConfig`. São públicos e podem ficar no repositório. Em `VITE_FIREBASE_AUTH_DOMAIN`, use **o domínio do app**, sem `https://`, e não o endereço `firebaseapp.com`. O envio para a `main` publica tudo.
 
 ## 5. Abrir o seu painel
 No Firestore, crie a coleção `admins` e um documento cujo ID é o seu UID, visto em Authentication. O atalho aparece em **Mais**.

@@ -1,0 +1,5 @@
+[extend]
+useDefault = true
+[allowlist]
+description = "Identificação pública do Firebase, enviada a todo navegador"
+paths = ['''^\.env\.production$''']
